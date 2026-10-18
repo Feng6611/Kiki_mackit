@@ -464,6 +464,18 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
         button.imagePosition = .imageOnly
     }
 
+    /// Shows an app-supplied image, such as a custom symbol from the app's
+    /// asset catalog, as a template image.
+    public func updateButtonImage(_ image: NSImage) {
+        guard let button = statusItem.button else {
+            return
+        }
+
+        image.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+    }
+
     public func close(_ sender: Any? = nil) {
         popover.performClose(sender)
     }

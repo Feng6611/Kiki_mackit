@@ -22,6 +22,9 @@ pure-function builder so non-controller hosts can reuse the same model.
   `NSPopover` to host SwiftUI content. Hosts own popover content; Kiki owns
   the AppKit bridge. Pass `contextMenuItems` to show that menu on right-click
   and control-click; left-click still toggles the popover.
+  `updateButtonImage(_:)` accepts a host-supplied `NSImage` (including a custom
+  asset-catalog symbol), marks it as a template, and displays only the image.
+  The host supplies its accessibility description on the image before calling.
 
 ## When To Use Each
 

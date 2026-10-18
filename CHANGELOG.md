@@ -4,6 +4,8 @@
 
 ### Added
 
+- `KikiMenuBarPopoverController.updateButtonImage(_:)` displays a host-supplied
+  template image, including custom symbols from the host's asset catalog.
 - Approval-aware Launch at Login: `LaunchAtLoginStatus`, `LaunchAtLoginOutcome`,
   `LaunchAtLogin.status`, `LaunchAtLogin.setEnabled(_:)`,
   `LaunchAtLogin.openSystemSettingsLoginItems()`, the injectable
