@@ -4,15 +4,29 @@ public struct KikiOnboardingPaywall: View {
     private let presentation: KikiPaywallPresentation
     @Binding private var selectedPlanID: String
     private let tint: Color
+    private let layout: KikiPaywallLayout
 
     public init(
         presentation: KikiPaywallPresentation,
         selectedPlanID: Binding<String>,
         tint: Color = .accentColor
     ) {
+        self.init(presentation: presentation, selectedPlanID: selectedPlanID, tint: tint, layout: .standard)
+    }
+
+    /// - Parameter layout: host options for the hero, plan arrangement, width
+    ///   and replacement content. Required, so this overload never competes
+    ///   with the one above.
+    public init(
+        presentation: KikiPaywallPresentation,
+        selectedPlanID: Binding<String>,
+        tint: Color = .accentColor,
+        layout: KikiPaywallLayout
+    ) {
         self.presentation = presentation
         self._selectedPlanID = selectedPlanID
         self.tint = tint
+        self.layout = layout
     }
 
     public var body: some View {
@@ -30,6 +44,7 @@ public struct KikiOnboardingPaywall: View {
             tint: tint,
             size: .onboarding,
             showsCloseButton: presentation.dismiss != nil,
+            layout: layout,
             onClose: presentation.dismiss
         ) {
             KikiPaywallPresentationFooter(presentation: presentation)

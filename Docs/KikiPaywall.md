@@ -96,6 +96,8 @@ post-onboarding routing into `KikiPaywall`.
 - `KikiPaywallStatItem`: compact stat display.
 - `KikiPaywallActionLabel`: primary/secondary action label with loading state.
 - `KikiPaywallDefaults`: default sheet/window sizes and padding.
+- `KikiPaywallLayout`, `KikiPaywallPlanLayout`: optional hero, plan rows, width
+  and replacement content for the presets.
 - `KikiPaywallSheet`: one-call preset that arranges header, stats, features,
   plan cards, primary CTA, and footer for the most common host shape.
 
@@ -177,6 +179,27 @@ sections can drop down to the shell and atoms without losing visual parity.
 
 The legacy width/height initializers remain only for source compatibility and
 are scheduled for removal in `0.9.0`; new code selects `KikiPaywallSheetSize`.
+
+## Hero, Plan Rows And Replacement Content
+
+`KikiPaywallLayout` carries optional host layout for `KikiPaywallSheet`,
+`KikiCompactPaywall` and `KikiOnboardingPaywall` (`layout:`). The default
+(`.standard`) is the icon header, padded content, plan cards and the preset width.
+
+- `hero`: an `AnyView` that replaces the icon, title and subtitle. It is drawn
+  full-bleed (no horizontal padding, flush with the top and side edges) and
+  decides its own height; the close button stays on top with a material backing.
+  `KikiPaywallShell(headerIsEdgeToEdge:)` is the underlying option. Features,
+  plans, actions and footer keep their padding.
+- `planLayout`: `.cards` (default) or `.rows`. Rows are `KikiPaywallPlanRow(style: .ring)`:
+  title, billing detail, price and badge; a 2-point tint ring marks the selected
+  row, a hairline the others, and no radio circle is drawn. Each row is one button
+  labeled with title and price that reports the selected trait.
+- `width`: overrides the size's width.
+- `featuresHeading`: a small headline above the features list.
+- `replacementContent`: replaces the header or hero, stats, features and plans
+  (an owner summary, a purchase success view). Full-bleed; the actions and footer
+  below it are unchanged.
 
 ## TODO & Checklist
 

@@ -99,6 +99,59 @@ public struct KikiPaywallPlan: Equatable, Identifiable {
     }
 }
 
+/// How a paywall arranges its plans.
+///
+/// - `cards`: side-by-side cards (the default).
+/// - `rows`: full-width rows stacked vertically, each with title, detail line,
+///   price and badge. The selected row carries a ring in the sheet's tint; no
+///   radio circle is drawn.
+public enum KikiPaywallPlanLayout: Sendable {
+    case cards
+    case rows
+}
+
+/// Host-supplied layout options for a paywall surface. The default value is
+/// the standard paywall: icon header, padded content, plan cards, the preset
+/// sheet width.
+public struct KikiPaywallLayout {
+    /// A view that replaces the icon, title and subtitle header. It is drawn
+    /// full-bleed, flush with the sheet's top and side edges, and decides its
+    /// own height. The close button stays on top of it.
+    public var hero: AnyView?
+
+    /// How plans are arranged.
+    public var planLayout: KikiPaywallPlanLayout
+
+    /// The sheet width. `nil` uses the sheet size's width.
+    public var width: CGFloat?
+
+    /// A view that replaces everything above the actions: header or hero,
+    /// stats, features and plans. It is drawn full-bleed, so the host owns its
+    /// padding. Use it for an owner summary or a purchase success view.
+    public var replacementContent: AnyView?
+
+    /// A small headline above the features list. `nil` shows none; it is also
+    /// not shown when there are no features.
+    public var featuresHeading: String?
+
+    public init(
+        hero: AnyView? = nil,
+        planLayout: KikiPaywallPlanLayout = .cards,
+        width: CGFloat? = nil,
+        replacementContent: AnyView? = nil,
+        featuresHeading: String? = nil
+    ) {
+        self.hero = hero
+        self.planLayout = planLayout
+        self.width = width
+        self.replacementContent = replacementContent
+        self.featuresHeading = featuresHeading
+    }
+
+    /// The standard paywall.
+    public static var standard: KikiPaywallLayout { KikiPaywallLayout() }
+}
+
 public struct KikiPaywallHeaderConfig {
     public let title: String
     public let subtitle: String

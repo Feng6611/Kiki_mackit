@@ -43,6 +43,11 @@ half the resolved shell height gets a half-height scrolling viewport, leaving
 space for content. Callers supply padding for both regions. With no footer,
 content receives the full height.
 
+On macOS 26 and later the system `.sheet` is already Liquid Glass, so the shell
+paints no material there; earlier systems keep `.regularMaterial`.
+`closeButtonHasBacking` puts a material disc behind the close control for content
+that reaches the top-trailing corner, such as a full-bleed image.
+
 `KikiSheetShellHostingTests` exercises actual `NSHostingView` layout, document
 scrolling, host resizing, fixed/max heights, oversized and absent footers, and
 single lifecycle/task execution across size changes.

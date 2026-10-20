@@ -88,6 +88,17 @@ public struct KikiPaywallPlanCard: View {
     }
 }
 
+/// How a `KikiPaywallPlanRow` marks the selected plan.
+///
+/// - `radio`: a drawn radio circle before the title (the original look).
+/// - `ring`: no circle. The row shows the plan's detail line under the title;
+///   the selected row has a 2-point ring in the tint, the others a hairline.
+///   The row is one accessible button that reports the selected trait.
+public enum KikiPaywallPlanRowStyle: Sendable {
+    case radio
+    case ring
+}
+
 public struct KikiPaywallPlanRow: View {
     private let plan: KikiPaywallPlan
     private let isSelected: Bool
@@ -95,6 +106,7 @@ public struct KikiPaywallPlanRow: View {
     private let priceSuffix: String?
     private let showsUnavailablePill: Bool
     private let isDisabled: Bool
+    private let style: KikiPaywallPlanRowStyle
     private let onSelect: () -> Void
 
     public init(
@@ -106,16 +118,118 @@ public struct KikiPaywallPlanRow: View {
         isDisabled: Bool = false,
         onSelect: @escaping () -> Void
     ) {
+        self.init(
+            plan: plan,
+            isSelected: isSelected,
+            tint: tint,
+            priceSuffix: priceSuffix,
+            showsUnavailablePill: showsUnavailablePill,
+            isDisabled: isDisabled,
+            style: .radio,
+            onSelect: onSelect
+        )
+    }
+
+    /// - Parameter style: how the selection is marked. Required, so this
+    ///   overload never competes with the one above.
+    public init(
+        plan: KikiPaywallPlan,
+        isSelected: Bool,
+        tint: Color = .accentColor,
+        priceSuffix: String? = nil,
+        showsUnavailablePill: Bool = true,
+        isDisabled: Bool = false,
+        style: KikiPaywallPlanRowStyle,
+        onSelect: @escaping () -> Void
+    ) {
         self.plan = plan
         self.isSelected = isSelected
         self.tint = tint
         self.priceSuffix = priceSuffix
         self.showsUnavailablePill = showsUnavailablePill
         self.isDisabled = isDisabled
+        self.style = style
         self.onSelect = onSelect
     }
 
     public var body: some View {
+        switch style {
+        case .radio:
+            radioRow
+        case .ring:
+            ringRow
+        }
+    }
+
+    private var ringRow: some View {
+        Button(action: onSelect) {
+            HStack(alignment: .center, spacing: KikiDesignTokens.Spacing.l) {
+                VStack(alignment: .leading, spacing: KikiDesignTokens.Spacing.xxs) {
+                    HStack(spacing: KikiDesignTokens.Spacing.s) {
+                        Text(plan.title)
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.primary)
+
+                        if let badge = plan.badge {
+                            KikiPaywallPill(text: badge, tone: .accent, tint: tint)
+                        }
+
+                        if showsUnavailablePill, !plan.isAvailable {
+                            KikiPaywallPill(text: "Unavailable", tone: .neutral, tint: tint)
+                        }
+                    }
+
+                    if plan.billingDetail.isEmpty == false {
+                        Text(plan.billingDetail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(alignment: .firstTextBaseline, spacing: KikiDesignTokens.Spacing.xs) {
+                    if let originalPrice = plan.originalPrice {
+                        Text(originalPrice)
+                            .font(.callout)
+                            .strikethrough()
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text(plan.displayPrice)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+
+                    if let priceSuffix {
+                        Text(priceSuffix)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, KikiDesignTokens.Spacing.xl)
+            .padding(.vertical, KikiDesignTokens.Spacing.l)
+            .frame(maxWidth: .infinity)
+            .contentShape(RoundedRectangle(cornerRadius: KikiDesignTokens.CornerRadius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: KikiDesignTokens.CornerRadius.card, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? tint : Color(nsColor: .separatorColor),
+                        lineWidth: isSelected ? 2 : 0.5
+                    )
+            )
+            .opacity(plan.isAvailable ? 1 : KikiDesignTokens.Opacity.disabledContent)
+        }
+        .buttonStyle(.plain)
+        .disabled(!plan.isAvailable || isDisabled)
+        .animation(.easeInOut(duration: 0.15), value: isSelected)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(plan.title), \(plan.displayPrice)")
+        .accessibilityValue(plan.billingDetail)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var radioRow: some View {
         Button(action: onSelect) {
             HStack(spacing: KikiDesignTokens.Spacing.l) {
                 selectionIndicator

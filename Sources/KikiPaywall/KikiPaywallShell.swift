@@ -10,6 +10,7 @@ public struct KikiPaywallShell<Header: View, Content: View, Actions: View, Foote
     private let horizontalPadding: CGFloat
     private let tint: Color
     private let showsCloseButton: Bool
+    private let headerIsEdgeToEdge: Bool
     private let onClose: (() -> Void)?
     private let header: Header
     private let content: Content
@@ -31,12 +32,45 @@ public struct KikiPaywallShell<Header: View, Content: View, Actions: View, Foote
     ) {
         self.init(
             width: width,
+            height: height,
+            horizontalPadding: horizontalPadding,
+            tint: tint,
+            showsCloseButton: showsCloseButton,
+            headerIsEdgeToEdge: false,
+            onClose: onClose,
+            header: header,
+            content: content,
+            actions: actions,
+            footer: footer
+        )
+    }
+
+    /// A shell of a fixed height whose header can run edge to edge.
+    ///
+    /// `headerIsEdgeToEdge` is required so this overload never competes with
+    /// the one above; see the flexible-height initializer for what it does.
+    public init(
+        width: CGFloat = KikiPaywallDefaults.sheetWidth,
+        height: CGFloat = KikiPaywallDefaults.sheetHeight,
+        horizontalPadding: CGFloat = KikiPaywallDefaults.sheetPadding,
+        tint: Color = .accentColor,
+        showsCloseButton: Bool = false,
+        headerIsEdgeToEdge: Bool,
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder header: () -> Header,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder actions: () -> Actions,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.init(
+            width: width,
             minimumHeight: height,
             idealHeight: height,
             maximumHeight: height,
             horizontalPadding: horizontalPadding,
             tint: tint,
             showsCloseButton: showsCloseButton,
+            headerIsEdgeToEdge: headerIsEdgeToEdge,
             onClose: onClose,
             header: header,
             content: content,
@@ -71,6 +105,46 @@ public struct KikiPaywallShell<Header: View, Content: View, Actions: View, Foote
         @ViewBuilder actions: () -> Actions,
         @ViewBuilder footer: () -> Footer
     ) {
+        self.init(
+            width: width,
+            minimumHeight: minimumHeight,
+            idealHeight: idealHeight,
+            maximumHeight: maximumHeight,
+            horizontalPadding: horizontalPadding,
+            tint: tint,
+            showsCloseButton: showsCloseButton,
+            headerIsEdgeToEdge: false,
+            onClose: onClose,
+            header: header,
+            content: content,
+            actions: actions,
+            footer: footer
+        )
+    }
+
+    /// A content-measured shell whose header can run edge to edge.
+    ///
+    /// - Parameter headerIsEdgeToEdge: draws the header full-bleed, flush with
+    ///   the top and side edges and without the horizontal padding, so a hero
+    ///   image can fill the sheet's width. Its height is the header's own. The
+    ///   content below keeps `horizontalPadding`. The close button gets a
+    ///   material backing so it reads over the header. Required, so this
+    ///   overload never competes with the one above.
+    public init(
+        width: CGFloat = KikiPaywallDefaults.sheetWidth,
+        minimumHeight: CGFloat,
+        idealHeight: CGFloat,
+        maximumHeight: CGFloat,
+        horizontalPadding: CGFloat = KikiPaywallDefaults.sheetPadding,
+        tint: Color = .accentColor,
+        showsCloseButton: Bool = false,
+        headerIsEdgeToEdge: Bool,
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder header: () -> Header,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder actions: () -> Actions,
+        @ViewBuilder footer: () -> Footer
+    ) {
         self.width = width
         self.minimumHeight = min(minimumHeight, maximumHeight)
         self.idealHeight = idealHeight
@@ -78,6 +152,7 @@ public struct KikiPaywallShell<Header: View, Content: View, Actions: View, Foote
         self.horizontalPadding = horizontalPadding
         self.tint = tint
         self.showsCloseButton = showsCloseButton
+        self.headerIsEdgeToEdge = headerIsEdgeToEdge
         self.onClose = onClose
         self.header = header()
         self.content = content()
@@ -95,6 +170,7 @@ public struct KikiPaywallShell<Header: View, Content: View, Actions: View, Foote
             idealHeight: idealHeight,
             maximumHeight: maximumHeight,
             showsCloseButton: showsCloseButton,
+            closeButtonHasBacking: headerIsEdgeToEdge,
             onClose: onClose
         ) {
             scrollingArea
@@ -103,14 +179,30 @@ public struct KikiPaywallShell<Header: View, Content: View, Actions: View, Foote
         }
     }
 
+    @ViewBuilder
     private var scrollingArea: some View {
-        VStack(spacing: KikiDesignTokens.Spacing.xl) {
-            header
-                .padding(.top, KikiDesignTokens.Spacing.m)
-            content
+        if headerIsEdgeToEdge {
+            VStack(spacing: 0) {
+                header
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                // Nothing under the header (an owner or success view) needs no gap.
+                if Content.self != EmptyView.self {
+                    content
+                        .padding(.top, KikiDesignTokens.Spacing.xl)
+                        .padding(.horizontal, horizontalPadding)
+                }
+            }
+            .padding(.bottom, KikiPaywallDefaults.shellBottomInset)
+        } else {
+            VStack(spacing: KikiDesignTokens.Spacing.xl) {
+                header
+                    .padding(.top, KikiDesignTokens.Spacing.m)
+                content
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.bottom, KikiPaywallDefaults.shellBottomInset)
         }
-        .padding(.horizontal, horizontalPadding)
-        .padding(.bottom, KikiPaywallDefaults.shellBottomInset)
     }
 
     private var actionsArea: some View {
@@ -141,6 +233,31 @@ public extension KikiPaywallShell where Actions == EmptyView, Footer == EmptyVie
             horizontalPadding: horizontalPadding,
             tint: tint,
             showsCloseButton: showsCloseButton,
+            headerIsEdgeToEdge: false,
+            onClose: onClose,
+            header: header,
+            content: content
+        )
+    }
+
+    init(
+        width: CGFloat = KikiPaywallDefaults.sheetWidth,
+        height: CGFloat = KikiPaywallDefaults.sheetHeight,
+        horizontalPadding: CGFloat = KikiPaywallDefaults.sheetPadding,
+        tint: Color = .accentColor,
+        showsCloseButton: Bool = false,
+        headerIsEdgeToEdge: Bool,
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder header: () -> Header,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            width: width,
+            height: height,
+            horizontalPadding: horizontalPadding,
+            tint: tint,
+            showsCloseButton: showsCloseButton,
+            headerIsEdgeToEdge: headerIsEdgeToEdge,
             onClose: onClose,
             header: header,
             content: content,

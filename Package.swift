@@ -40,7 +40,7 @@ let package = Package(
         .testTarget(name: "KikiWindowTests", dependencies: ["KikiWindow"]),
         .testTarget(name: "KikiSettingsTests", dependencies: ["KikiSettings"]),
         .testTarget(name: "KikiMenuBarTests", dependencies: ["KikiMenuBar"]),
-        .testTarget(name: "KikiPaywallTests", dependencies: ["KikiPaywall"]),
+        .testTarget(name: "KikiPaywallTests", dependencies: ["KikiPaywall", "KikiDesign"]),
         .testTarget(name: "KikiOverlayTests", dependencies: ["KikiOverlay"]),
         .testTarget(name: "KikiTriggerCornerTests", dependencies: ["KikiTriggerCorner"]),
         .testTarget(name: "KikiAuthorizationTests", dependencies: ["KikiAuthorization"]),

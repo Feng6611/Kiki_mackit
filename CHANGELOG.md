@@ -4,6 +4,24 @@
 
 ### Added
 
+- `KikiPaywallLayout` (`layout:` on `KikiPaywallSheet`, `KikiCompactPaywall` and
+  `KikiOnboardingPaywall`) with `hero`, `planLayout`, `width`,
+  `replacementContent` and `featuresHeading` (a small headline above the features).
+  The released initializers keep their exact signatures; the new argument lives
+  on overloads where it is required, so initializer references and trailing
+  closures still bind as before. A hero replaces the icon header and is drawn full-bleed,
+  flush with the sheet's top and side edges; `replacementContent` replaces the
+  header, stats, features and plans (owner and success views). `.standard`, the
+  default, is unchanged.
+- `KikiPaywallPlanLayout` (`.cards`, `.rows`) and `KikiPaywallPlanRowStyle`
+  (`.radio`, `.ring`). `KikiPaywallPlanRow(style: .ring)` shows title, detail
+  line, price and badge, a 2-point tint ring on the selected row and a hairline
+  on the others, with no radio circle. One accessible button, selected trait.
+  The default `.radio` keeps today's look.
+- `KikiPaywallShell(headerIsEdgeToEdge:)`: the header drawn without horizontal
+  padding or top inset. `KikiSheetShell(closeButtonHasBacking:)`: a material disc
+  behind the close control for content under the corner. Both are required on
+  new overloads; the released initializers are unchanged.
 - `KikiMenuBarPopoverController.updateButtonImage(_:)` displays a host-supplied
   template image, including custom symbols from the host's asset catalog.
 - Approval-aware Launch at Login: `LaunchAtLoginStatus`, `LaunchAtLoginOutcome`,
@@ -15,6 +33,12 @@
   switch back off. `LaunchAtLogin.isEnabled`, `LaunchAtLogin.Toggle` and
   `wasLaunchedAtLogin` are source-compatible and `isEnabled` still means
   "actually enabled". Its setter no longer unregisters before registering.
+
+### Changed
+
+- `KikiSheetShell` no longer paints `.regularMaterial` on macOS 26 and later,
+  where SwiftUI's `.sheet` is already Liquid Glass. Earlier systems keep it.
+  The minimum platform is unchanged.
 
 ## 0.11.0 - 2026-10-13
 

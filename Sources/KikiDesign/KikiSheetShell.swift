@@ -22,6 +22,9 @@ private struct KikiSheetFooterHeightKey: PreferenceKey {
 /// follows its content within bounds, a plain material background, and one
 /// close control in the top-trailing corner.
 ///
+/// On macOS 26 and later SwiftUI's `.sheet` is already Liquid Glass, so the shell
+/// paints no material of its own there; earlier systems keep `.regularMaterial`.
+///
 /// This is the base the paywall and the shortcuts list both sit on, so a sheet
 /// added later inherits the same size behaviour and the same way out rather
 /// than reinventing either. Present it inside SwiftUI's `.sheet` — the shell
@@ -35,6 +38,7 @@ public struct KikiSheetShell<Content: View, Footer: View>: View {
     private let minimumHeight: CGFloat
     private let maximumHeight: CGFloat
     private let showsCloseButton: Bool
+    private let closeButtonHasBacking: Bool
     private let onClose: (() -> Void)?
     private let content: Content
     private let footer: Footer
@@ -54,10 +58,38 @@ public struct KikiSheetShell<Content: View, Footer: View>: View {
         @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer
     ) {
+        self.init(
+            width: width,
+            minimumHeight: minimumHeight,
+            idealHeight: idealHeight,
+            maximumHeight: maximumHeight,
+            showsCloseButton: showsCloseButton,
+            closeButtonHasBacking: false,
+            onClose: onClose,
+            content: content,
+            footer: footer
+        )
+    }
+
+    /// - Parameter closeButtonHasBacking: draws a material disc behind the close
+    ///   control. Use it when content such as a full-bleed image sits under the
+    ///   corner, where a bare glyph may not read.
+    public init(
+        width: CGFloat,
+        minimumHeight: CGFloat,
+        idealHeight: CGFloat,
+        maximumHeight: CGFloat,
+        showsCloseButton: Bool = false,
+        closeButtonHasBacking: Bool,
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder footer: () -> Footer
+    ) {
         self.width = width
         self.minimumHeight = min(minimumHeight, maximumHeight)
         self.maximumHeight = max(minimumHeight, maximumHeight)
         self.showsCloseButton = showsCloseButton
+        self.closeButtonHasBacking = closeButtonHasBacking
         self.onClose = onClose
         self.content = content()
         self.footer = footer()
@@ -100,13 +132,27 @@ public struct KikiSheetShell<Content: View, Footer: View>: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
+                .background {
+                    if closeButtonHasBacking {
+                        Circle().fill(.regularMaterial)
+                    }
+                }
                 .padding(KikiDesignTokens.Spacing.xxl)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel(Text("Close", bundle: .main))
             }
         }
         .frame(width: width, height: resolvedHeight)
-        .background {
+        .background { surface }
+    }
+
+    /// Liquid Glass sheets (macOS 26+) are already translucent; a second
+    /// material on top turns them milky.
+    @ViewBuilder
+    private var surface: some View {
+        if #available(macOS 26.0, *) {
+            Color.clear
+        } else {
             KikiMaterialSurface(in: Rectangle(), material: .regularMaterial)
         }
     }
@@ -148,6 +194,30 @@ public extension KikiSheetShell where Footer == EmptyView {
             idealHeight: idealHeight,
             maximumHeight: maximumHeight,
             showsCloseButton: showsCloseButton,
+            closeButtonHasBacking: false,
+            onClose: onClose,
+            content: content,
+            footer: { EmptyView() }
+        )
+    }
+
+    init(
+        width: CGFloat,
+        minimumHeight: CGFloat,
+        idealHeight: CGFloat,
+        maximumHeight: CGFloat,
+        showsCloseButton: Bool = false,
+        closeButtonHasBacking: Bool,
+        onClose: (() -> Void)? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            width: width,
+            minimumHeight: minimumHeight,
+            idealHeight: idealHeight,
+            maximumHeight: maximumHeight,
+            showsCloseButton: showsCloseButton,
+            closeButtonHasBacking: closeButtonHasBacking,
             onClose: onClose,
             content: content,
             footer: { EmptyView() }
