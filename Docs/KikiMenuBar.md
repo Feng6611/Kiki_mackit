@@ -25,6 +25,54 @@ pure-function builder so non-controller hosts can reuse the same model.
   `updateButtonImage(_:)` accepts a host-supplied `NSImage` (including a custom
   asset-catalog symbol), marks it as a template, and displays only the image.
   The host supplies its accessibility description on the image before calling.
+- `KikiMenuBarDropConfiguration`: optional drag-and-drop behavior for a popover
+  button. The host declares accepted pasteboard types, handles the pasteboard,
+  and may observe supported drag entry and exit.
+
+### Popover button drops
+
+Only `KikiMenuBarPopoverController` accepts this configuration. The existing
+initializer remains source-compatible; pass `dropConfiguration:` to its new
+overload or install/remove a handler later with `setDropHandler(_:)`.
+
+```swift
+let dropConfiguration = KikiMenuBarDropConfiguration(
+    acceptedTypes: [.string, .URL, .fileURL, NSPasteboard.PasteboardType("public.png")],
+    onDrop: { pasteboard in
+        hostHandlesDrop(pasteboard)
+    },
+    onDragEntered: {
+        hostUpdatesDropPreview(isActive: true)
+    },
+    onDragExited: {
+        hostUpdatesDropPreview(isActive: false)
+    }
+)
+
+let controller = KikiMenuBarPopoverController(
+    title: appName,
+    systemImageName: "clipboard",
+    popoverSize: CGSize(width: 320, height: 400),
+    dropConfiguration: dropConfiguration
+) {
+    PopoverContent()
+}
+```
+
+Kiki registers the declared types on a transparent destination view over the
+status button. It accepts a drag when the pasteboard contains at least one
+declared type. The status button uses its system highlight while an accepted
+drag is over it; normal button hit testing, clicks, context menus, and the
+popover remain available. On drop, Kiki passes the pasteboard to `onDrop` only
+when its types still match and returns that closure's `Bool` as the drop result.
+The optional `onDragEntered` and `onDragExited` callbacks are main-actor
+notifications for accepted drag hover; dropping clears the highlight without
+reporting a drag exit.
+
+The handler decides what the dropped data means and how to process it. Kiki
+does not parse pasteboard contents or add visible strings. Any product feedback
+and its localization remain the host app's responsibility. The button's
+existing accessibility description is unchanged.
 
 ## When To Use Each
 

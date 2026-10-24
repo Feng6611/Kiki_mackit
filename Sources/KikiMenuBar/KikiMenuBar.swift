@@ -94,6 +94,37 @@ public enum KikiMenuItem {
     }
 }
 
+/// Pasteboard types and host-owned behavior for drops on a menu bar popover button.
+@MainActor
+public struct KikiMenuBarDropConfiguration {
+    public let acceptedTypes: [NSPasteboard.PasteboardType]
+    public let onDrop: @MainActor (NSPasteboard) -> Bool
+    public let onDragEntered: (@MainActor () -> Void)?
+    public let onDragExited: (@MainActor () -> Void)?
+
+    public init(
+        acceptedTypes: [NSPasteboard.PasteboardType],
+        onDrop: @escaping @MainActor (NSPasteboard) -> Bool,
+        onDragEntered: (@MainActor () -> Void)? = nil,
+        onDragExited: (@MainActor () -> Void)? = nil
+    ) {
+        self.acceptedTypes = acceptedTypes
+        self.onDrop = onDrop
+        self.onDragEntered = onDragEntered
+        self.onDragExited = onDragExited
+    }
+
+    func accepts(_ pasteboardTypes: [NSPasteboard.PasteboardType]) -> Bool {
+        let availableTypes = Set(pasteboardTypes)
+        return acceptedTypes.contains { availableTypes.contains($0) }
+    }
+
+    func handleDrop(on pasteboard: NSPasteboard) -> Bool {
+        guard accepts(pasteboard.types ?? []) else { return false }
+        return onDrop(pasteboard)
+    }
+}
+
 @MainActor
 public enum KikiMenuBuilder {
     public static func menu(from items: [KikiMenuItem], title: String) -> NSMenu {
@@ -410,6 +441,7 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
     private let popover = NSPopover()
     private let onWillShow: (@MainActor () -> Void)?
     private let contextMenuItems: (@MainActor () -> [KikiMenuItem])?
+    private var dropDestination: KikiMenuBarDropDestinationView?
 
     public init(
         title: String,
@@ -440,6 +472,36 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
             behavior: behavior,
             content: content()
         )
+    }
+
+    /// Creates a popover controller that also accepts host-defined pasteboard drops.
+    /// The existing initializer remains unchanged for source compatibility.
+    public convenience init(
+        title: String,
+        autosaveName: String? = nil,
+        systemImageName: String,
+        accessibilityDescription: String? = nil,
+        tooltip: String? = nil,
+        popoverSize: CGSize,
+        behavior: NSPopover.Behavior = .transient,
+        onWillShow: (@MainActor () -> Void)? = nil,
+        contextMenuItems: (@MainActor () -> [KikiMenuItem])? = nil,
+        dropConfiguration: KikiMenuBarDropConfiguration,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(
+            title: title,
+            autosaveName: autosaveName,
+            systemImageName: systemImageName,
+            accessibilityDescription: accessibilityDescription,
+            tooltip: tooltip,
+            popoverSize: popoverSize,
+            behavior: behavior,
+            onWillShow: onWillShow,
+            contextMenuItems: contextMenuItems,
+            content: content
+        )
+        setDropHandler(dropConfiguration)
     }
 
     deinit {
@@ -474,6 +536,34 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
         image.isTemplate = true
         button.image = image
         button.imagePosition = .imageOnly
+    }
+
+    /// Installs or removes drag-and-drop handling on the status item button.
+    /// Pass `nil` to stop accepting drops.
+    public func setDropHandler(_ configuration: KikiMenuBarDropConfiguration?) {
+        guard let button = statusItem.button else { return }
+
+        guard let configuration, !configuration.acceptedTypes.isEmpty else {
+            dropDestination?.cancelDrag()
+            dropDestination?.unregisterDraggedTypes()
+            dropDestination?.removeFromSuperview()
+            dropDestination = nil
+            return
+        }
+
+        if let dropDestination {
+            dropDestination.update(configuration: configuration)
+            return
+        }
+
+        let destination = KikiMenuBarDropDestinationView(
+            configuration: configuration,
+            statusButton: button
+        )
+        destination.frame = button.bounds
+        destination.autoresizingMask = [.width, .height]
+        button.addSubview(destination, positioned: .above, relativeTo: nil)
+        dropDestination = destination
     }
 
     public func close(_ sender: Any? = nil) {
@@ -559,6 +649,90 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
         }
         close(nil)
         statusItem.kikiShowMenu(menu)
+    }
+}
+
+@MainActor
+private final class KikiMenuBarDropDestinationView: NSView {
+    private var configuration: KikiMenuBarDropConfiguration
+    private weak var statusButton: NSButton?
+    private var isTrackingDrag = false
+
+    init(
+        configuration: KikiMenuBarDropConfiguration,
+        statusButton: NSButton
+    ) {
+        self.configuration = configuration
+        self.statusButton = statusButton
+        super.init(frame: .zero)
+        registerForDraggedTypes(configuration.acceptedTypes)
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    func update(configuration: KikiMenuBarDropConfiguration) {
+        leaveDrag()
+        self.configuration = configuration
+        registerForDraggedTypes(configuration.acceptedTypes)
+    }
+
+    func cancelDrag() {
+        leaveDrag()
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard configuration.accepts(sender.draggingPasteboard.types ?? []) else {
+            return []
+        }
+        if !isTrackingDrag {
+            isTrackingDrag = true
+            statusButton?.highlight(true)
+            configuration.onDragEntered?()
+        }
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard configuration.accepts(sender.draggingPasteboard.types ?? []) else {
+            leaveDrag()
+            return []
+        }
+        return .copy
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        leaveDrag()
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        configuration.accepts(sender.draggingPasteboard.types ?? [])
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { finishDrag() }
+        return configuration.handleDrop(on: sender.draggingPasteboard)
+    }
+
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) {
+        finishDrag()
+    }
+
+    private func leaveDrag() {
+        guard isTrackingDrag else { return }
+        isTrackingDrag = false
+        statusButton?.highlight(false)
+        configuration.onDragExited?()
+    }
+
+    private func finishDrag() {
+        isTrackingDrag = false
+        statusButton?.highlight(false)
     }
 }
 

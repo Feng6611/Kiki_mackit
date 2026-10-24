@@ -167,6 +167,74 @@ struct KikiMenuBarTests {
     }
 
     @MainActor
+    @Test("Drop configuration accepts only declared pasteboard types")
+    func dropConfigurationFiltersPasteboardTypes() {
+        let configuration = KikiMenuBarDropConfiguration(
+            acceptedTypes: [.string, .fileURL],
+            onDrop: { _ in true }
+        )
+
+        #expect(configuration.accepts([.string]))
+        #expect(configuration.accepts([.fileURL]))
+        #expect(!configuration.accepts([NSPasteboard.PasteboardType("public.png")]))
+        #expect(!configuration.accepts([]))
+    }
+
+    @MainActor
+    @Test("Drop configuration dispatches supported pasteboards and preserves the host result")
+    func dropConfigurationDispatchesHandler() {
+        let pasteboard = NSPasteboard(name: .init("KikiMenuBarTests-\(UUID().uuidString)"))
+        pasteboard.declareTypes([.string], owner: nil)
+        pasteboard.setString("payload", forType: .string)
+
+        var handledPasteboard: NSPasteboard?
+        var handlerResult = true
+        let configuration = KikiMenuBarDropConfiguration(
+            acceptedTypes: [.string],
+            onDrop: { board in
+                handledPasteboard = board
+                return handlerResult
+            }
+        )
+
+        #expect(configuration.handleDrop(on: pasteboard))
+        #expect(handledPasteboard === pasteboard)
+
+        handlerResult = false
+        #expect(!configuration.handleDrop(on: pasteboard))
+        #expect(handledPasteboard === pasteboard)
+
+        let rejected = KikiMenuBarDropConfiguration(
+            acceptedTypes: [.fileURL],
+            onDrop: { _ in
+                Issue.record("Handler must not run for an unaccepted type")
+                return true
+            }
+        )
+        #expect(!rejected.handleDrop(on: pasteboard))
+    }
+
+    @MainActor
+    @Test("Popover drop initializer and setter remain optional")
+    func popoverDropConfigurationIsOptional() {
+        let configuration = KikiMenuBarDropConfiguration(
+            acceptedTypes: [.string],
+            onDrop: { _ in true }
+        )
+        let controller = KikiMenuBarPopoverController(
+            title: "Kiki Test",
+            systemImageName: "bolt",
+            popoverSize: CGSize(width: 100, height: 40),
+            dropConfiguration: configuration
+        ) {
+            Text("Ready")
+        }
+
+        controller.setDropHandler(nil)
+        #expect(!controller.isShown)
+    }
+
+    @MainActor
     @Test("Popover context menu uses the host items and standard shortcuts")
     func popoverContextMenuUsesHostItems() throws {
         let controller = KikiMenuBarPopoverController(
