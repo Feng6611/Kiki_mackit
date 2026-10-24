@@ -59,15 +59,24 @@ let controller = KikiMenuBarPopoverController(
 }
 ```
 
-Kiki registers the declared types on a transparent destination view over the
-status button. It accepts a drag when the pasteboard contains at least one
-declared type. The status button uses its system highlight while an accepted
-drag is over it; normal button hit testing, clicks, context menus, and the
-popover remain available. On drop, Kiki passes the pasteboard to `onDrop` only
-when its types still match and returns that closure's `Bool` as the drop result.
-The optional `onDragEntered` and `onDragExited` callbacks are main-actor
-notifications for accepted drag hover; dropping clears the highlight without
-reporting a drag exit.
+Kiki registers the declared types on the status item's window and installs a
+small window delegate that implements `NSDraggingDestination`. This lets
+AppKit's window hit testing route the drag without covering the status button;
+the delegate only accepts drags while the pointer is inside that button's
+bounds. Kiki waits one main-actor turn for the button's window to appear and
+checks for window changes while drops are enabled. The proxy forwards non-drag
+window delegate messages to the delegate that was already installed and
+restores that delegate when drops are disabled or the controller is removed.
+
+It accepts a drag when the pasteboard contains at least one declared type. The
+status button uses its system highlight while an accepted drag is over it;
+normal button hit testing, clicks, context menus, and the popover remain
+available. On drop, Kiki passes the pasteboard to `onDrop` only when its types
+still match and returns that closure's `Bool` as the drop result. The optional
+`onDragEntered` and `onDragExited` callbacks are main-actor notifications for
+accepted drag hover; dropping clears the highlight without reporting a drag
+exit. Calling `setDropHandler(nil)` unregisters the window's dragged types and
+restores its prior delegate.
 
 The handler decides what the dropped data means and how to process it. Kiki
 does not parse pasteboard contents or add visible strings. Any product feedback

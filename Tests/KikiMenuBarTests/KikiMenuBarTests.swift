@@ -3,6 +3,15 @@ import AppKit
 import SwiftUI
 import Testing
 
+@MainActor
+private final class DropDelegateForwardingProbe: NSObject, NSWindowDelegate {
+    var resizeNotificationCount = 0
+
+    func windowDidResize(_ notification: Notification) {
+        resizeNotificationCount += 1
+    }
+}
+
 struct KikiMenuBarTests {
     @MainActor
     @Test("Menu item metadata is exposed for adapters")
@@ -212,6 +221,136 @@ struct KikiMenuBarTests {
             }
         )
         #expect(!rejected.handleDrop(on: pasteboard))
+    }
+
+    @MainActor
+    @Test("Window drop delegate filters types and dispatches host callbacks")
+    func dropWindowDelegateFiltersAndDispatches() {
+        let button = NSStatusBarButton(frame: .zero)
+        let pasteboard = NSPasteboard(name: .init("KikiMenuBarDelegateTests-\(UUID().uuidString)"))
+        pasteboard.declareTypes([.string], owner: nil)
+        pasteboard.setString("payload", forType: .string)
+
+        var enteredCount = 0
+        var exitedCount = 0
+        var dropCount = 0
+        var handlerResult = true
+        let configuration = KikiMenuBarDropConfiguration(
+            acceptedTypes: [.string],
+            onDrop: { board in
+                dropCount += 1
+                #expect(board === pasteboard)
+                return handlerResult
+            },
+            onDragEntered: { enteredCount += 1 },
+            onDragExited: { exitedCount += 1 }
+        )
+        let destination = KikiMenuBarDropWindowDelegate(
+            configuration: configuration,
+            statusButton: button,
+            originalDelegate: nil
+        )
+
+        #expect(destination.operationForDragEntry(with: [.string]) == .copy)
+        #expect(destination.operationForDragUpdate(with: [.string]) == .copy)
+        #expect(destination.prepareForDrop(pasteboardTypes: [.string]))
+        #expect(destination.performDrop(on: pasteboard))
+        #expect(dropCount == 1)
+        #expect(enteredCount == 1)
+        #expect(exitedCount == 0)
+        #expect(!button.isHighlighted)
+
+        handlerResult = false
+        #expect(destination.operationForDragEntry(with: [.string]) == .copy)
+        #expect(!destination.performDrop(on: pasteboard))
+        #expect(dropCount == 2)
+
+        _ = destination.operationForDragEntry(with: [.string])
+        destination.draggingExited()
+        #expect(exitedCount == 1)
+        #expect(!button.isHighlighted)
+        #expect(destination.operationForDragEntry(with: [.fileURL]).isEmpty)
+        #expect(!destination.prepareForDrop(pasteboardTypes: [.fileURL]))
+        #expect(enteredCount == 3)
+    }
+
+    @MainActor
+    @Test("Window drop delegate forwards non-drag delegate messages")
+    func dropWindowDelegateForwardsOtherWindowMessages() {
+        let originalDelegate = DropDelegateForwardingProbe()
+        let destination = KikiMenuBarDropWindowDelegate(
+            configuration: KikiMenuBarDropConfiguration(acceptedTypes: [.string], onDrop: { _ in true }),
+            statusButton: NSStatusBarButton(frame: .zero),
+            originalDelegate: originalDelegate
+        )
+        let window = NSWindow(
+            contentRect: .zero,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+        window.delegate = destination
+
+        #expect(window.delegate?.responds(to: #selector(NSWindowDelegate.windowDidResize(_:))) == true)
+        window.delegate?.windowDidResize?(Notification(name: NSWindow.didResizeNotification, object: window))
+        #expect(originalDelegate.resizeNotificationCount == 1)
+
+        window.delegate = originalDelegate
+    }
+
+    @MainActor
+    @Test("Window drop delegate installation restores the prior delegate on removal")
+    func dropWindowDelegateInstallationRestoresPreviousDelegate() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+        let button = NSStatusBarButton(frame: NSRect(x: 10, y: 12, width: 32, height: 24))
+        window.contentView?.addSubview(button)
+        let originalDelegate = DropDelegateForwardingProbe()
+        window.delegate = originalDelegate
+        let destination = KikiMenuBarDropWindowDelegate(
+            configuration: KikiMenuBarDropConfiguration(acceptedTypes: [.string], onDrop: { _ in true }),
+            statusButton: button,
+            originalDelegate: window.delegate
+        )
+
+        destination.install(on: window, acceptedTypes: [.string])
+        #expect(window.delegate === destination)
+        destination.remove(from: window)
+        #expect(window.delegate === originalDelegate)
+    }
+
+    @MainActor
+    @Test("Window drop delegate only targets the status button bounds")
+    func dropWindowDelegateTargetsOnlyStatusButton() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+        let button = NSStatusBarButton(frame: NSRect(x: 10, y: 12, width: 32, height: 24))
+        window.contentView?.addSubview(button)
+        let destination = KikiMenuBarDropWindowDelegate(
+            configuration: KikiMenuBarDropConfiguration(acceptedTypes: [.string], onDrop: { _ in true }),
+            statusButton: button,
+            originalDelegate: nil
+        )
+        let buttonBounds = button.convert(button.bounds, to: nil)
+
+        #expect(destination.targetsStatusButton(at: NSPoint(x: buttonBounds.midX, y: buttonBounds.midY), in: window))
+        #expect(!destination.targetsStatusButton(at: NSPoint(x: 100, y: 70), in: window))
+
+        let otherWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 120, height: 80),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: true
+        )
+        #expect(!destination.targetsStatusButton(at: NSPoint(x: buttonBounds.midX, y: buttonBounds.midY), in: otherWindow))
     }
 
     @MainActor

@@ -6,10 +6,10 @@
 
 - `KikiMenuBarDropConfiguration` and the `KikiMenuBarPopoverController`
   `dropConfiguration:` initializer overload / `setDropHandler(_:)` accept
-  host-defined pasteboard types over the status button. Supported drags use the
-  system button highlight; the host receives the pasteboard and decides whether
-  the drop succeeds. The existing initializer and accessibility description
-  remain unchanged.
+  host-defined pasteboard types on the status item's window while the pointer
+  is over the button. Supported drags use the system button highlight; the host
+  receives the pasteboard and decides whether the drop succeeds. Existing
+  initializer and accessibility behavior remain unchanged.
 - `KikiPaywallLayout` (`layout:` on `KikiPaywallSheet`, `KikiCompactPaywall` and
   `KikiOnboardingPaywall`) with `hero`, `planLayout`, `width`,
   `replacementContent` and `featuresHeading` (a small headline above the features).
