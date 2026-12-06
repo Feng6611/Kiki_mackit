@@ -1,35 +1,41 @@
 # Kiki_mackit
 
-Reusable macOS UI, platform bridges and commerce-agnostic workflows.
-Product copy, persistent keys, routing, distribution, entitlement policy and
-application controllers stay in the host. Commerce workflow and RevenueCat
-transport belong to the separate KikiCommerceKit package.
+Reusable macOS UI, AppKit bridges, and commerce-agnostic workflows. Product copy, persistent keys,
+routing, distribution, entitlement policy, and app controllers stay in the host. Commerce and
+RevenueCat belong in `KikiCommerceKit`; analytics belongs in `KikiAnalyticsKit`.
+Product list and targets live in `Package.swift`; public APIs live in `Sources/`.
 
-## Before editing
-
-- Read Docs/APIConventions.md for public API and ownership rules.
-- Read Docs/Localization.md before adding or changing visible strings.
-- Read the affected Docs/Kiki<Module>.md; update its API and localization contract.
-- README.md indexes products. Package.swift is the dependency source of truth.
-
-## Implementation
+## Implementation boundaries
 
 - Prefer SwiftUI; keep AppKit bridges narrow and explicit.
-- Features are the default integration entry; Atoms support demonstrated gaps.
-  Implement Features with the same Atoms rather than parallel components.
-- Accept caller-owned values, bindings and actions. Do not add a universal app shell.
-- Keep KikiCore internal and small; never expose it as a public product.
-- Keep Kiki_mackit free of Commerce SDKs, networking, analytics and product state.
-- Name APIs by their role: Overlay is non-interactive, Window owns a window,
-  Surface only draws chrome.
-- Preserve source compatibility with inexpensive deprecated overloads when needed.
-- Optional configuration must not introduce mandatory product settings.
+- Features are the default entry; implement Features using same-module Atoms (never parallel UI).
+- Accept caller-owned values, bindings, and actions. Never add a universal app shell or mandatory
+  product settings.
+- Name APIs by role: `Overlay` is non-interactive, `Window` owns a window, `Surface` draws chrome.
+- Localization: prefer caller-owned localized `String` parameters; where a module must supply default
+  copy, use `bundle: .main` (run `script/list_localization_keys.sh` to inspect all keys); never ship
+  a `.module` string catalog without explicit need; avoid string-interpolated plurals or fragments.
+- Preserve source compatibility with lightweight `@available(*, deprecated)` overloads when needed.
+
+## macOS platform traps (irreducible)
+
+- **`SMAppService.mainApp.register()` `.requiresApproval`**: succeeding leaves `isEnabled == false`
+  with no OS prompt, so plain toggles snap back. Always use `KikiLaunchAtLoginModel` +
+  `KikiSettingsLaunchAtLoginRow`.
+- **App Review Guideline 5.6.1**: `KikiReviewRequestPolicy` + `AppStore.requestReview(in:)` is the
+  default; custom `KikiReviewPromptController` carries App Review risk and is opt-in only.
+- **Window backgrounds**: never combine `kikiDesktopGlassWindowBackground` with
+  `kikiTransparentWindowBackground`.
+- **Settings activation**: never use `KikiActivationPolicyCoordinator` to open Settings; open via
+  `KikiSettingsOpener` while staying `.accessory`.
+- **Onboarding exit**: never gate onboarding completion solely on purchase/trial (leaves non-buyers,
+  restorers, and Pro owners trapped in a loop).
+- **Private selector allowlist**: `Sources/KikiSettings/KikiSettingsWindow.swift` (`showSettingsWindow:`)
+  is the only allowlisted `Selector((` fallback (enforced by `PackageBoundaryTests`).
 
 ## Verification
 
-Run `script/check_design_tokens.sh` to catch raw design values in Kiki sources.
-Run swift test and swift build -c release. For public API changes, compile the
-Starter and affected downstream matrix according to ../BUILD_SYSTEM.md.
-Use Examples/ComponentGallery for long copy, resizing, loading, disabled,
-keyboard and accessibility checks. Keep real permissions and purchases manual.
-Document migration in CHANGELOG.md; do not duplicate workspace release workflows.
+- `swift test` (includes `DesignTokenCheckTests` and `PackageBoundaryTests`)
+- `swift build -c release`
+- `./script/gallery.sh` for manual layout, resizing, dark mode, keyboard, and VoiceOver checks
+- For cross-package public API changes, run `../scripts/verify.sh --all`. Document migrations in `CHANGELOG.md`.
