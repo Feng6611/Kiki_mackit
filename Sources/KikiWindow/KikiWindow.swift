@@ -382,7 +382,7 @@ public final class KikiSingleWindowController<Content: View>: NSObject, NSWindow
             hostingView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
         ])
 
-        let window = NSWindow(
+        let window = KikiManagedWindow(
             contentRect: NSRect(origin: .zero, size: configuration.size),
             styleMask: configuration.styleMask,
             backing: .buffered,
@@ -391,6 +391,11 @@ public final class KikiSingleWindowController<Content: View>: NSObject, NSWindow
         window.contentView = contentView
         configure(window)
         return window
+    }
+
+    private final class KikiManagedWindow: NSWindow {
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { true }
     }
 
     private func configure(_ window: NSWindow) {

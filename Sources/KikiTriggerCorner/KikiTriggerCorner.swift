@@ -256,10 +256,11 @@ public final class KikiTriggerCornerMonitor {
         activationState.disarmUntilExit()
         lastWasInsideCorner = false
         let timer = Timer(timeInterval: configuration.pollingInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.evaluate()
             }
         }
+        timer.tolerance = configuration.pollingInterval * 0.25
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         logger.info("Trigger corner monitor started. enabled=\(configuration.isEnabled), corner=\(configuration.corner.rawValue, privacy: .public)")

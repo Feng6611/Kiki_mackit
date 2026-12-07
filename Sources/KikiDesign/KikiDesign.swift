@@ -18,7 +18,16 @@ public enum KikiDesignColor {
 /// Resolves the icon emitted into the host app bundle before falling back to
 /// AppKit's process-wide application icon.
 public enum KikiApplicationIcon {
+    @MainActor
+    private static let cachedCurrent: NSImage = resolveCurrent()
+
+    @MainActor
     public static var current: NSImage {
+        cachedCurrent
+    }
+
+    @MainActor
+    private static func resolveCurrent() -> NSImage {
         let bundle = Bundle.main
 
         for key in ["CFBundleIconFile", "CFBundleIconName"] {

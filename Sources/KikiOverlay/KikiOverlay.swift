@@ -430,7 +430,10 @@ public final class KikiScreenEdgeOverlayController {
         hideWorkItem = nil
         currentPresentation = nil
         isPresenting = false
-        panels.forEach { $0.orderOut(nil) }
+        panels.forEach {
+            $0.orderOut(nil)
+            $0.contentView = nil
+        }
     }
 
     private func rebuildPanels(presentation: KikiScreenEdgeOverlayPresentation) {
@@ -496,7 +499,10 @@ public final class KikiScreenEdgeOverlayController {
                 }
                 self.currentPresentation = nil
                 self.isPresenting = false
-                self.panels.forEach { $0.orderOut(nil) }
+                self.panels.forEach {
+                    $0.orderOut(nil)
+                    $0.contentView = nil
+                }
             }
         }
     }
@@ -611,49 +617,60 @@ private struct KikiScreenEdgeOverlayView: View {
         return min(max(raw, 0), 1)
     }
 
+    @ViewBuilder
+    private func edgeChrome(at date: Date) -> some View {
+        let breathAmount = motionAmount(at: date)
+        let opacity = activeOpacity(breathAmount: breathAmount)
+
+        KikiScreenEdgeGlowLayer(
+            color: presentation.tint,
+            companionColor: presentation.companionTint,
+            opacity: opacity,
+            glowScale: activeGlowScale(breathAmount: breathAmount),
+            style: style
+        )
+
+        KikiScreenBorderShape()
+            .trim(from: 0, to: traceProgress)
+            .stroke(
+                presentation.tint.opacity(opacity),
+                style: StrokeStyle(
+                    lineWidth: activeLineWidth(breathAmount: breathAmount),
+                    lineCap: .round,
+                    lineJoin: .round
+                )
+            )
+            .padding(KikiDesignTokens.Spacing.xxs)
+
+        KikiCornerAccentLayer(
+            color: presentation.tint,
+            opacity: opacity,
+            style: style
+        )
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: appearedAt, by: 1.0 / 30.0)) { timeline in
-            let breathAmount = motionAmount(at: timeline.date)
-            let opacity = activeOpacity(breathAmount: breathAmount)
-
-            ZStack(alignment: .top) {
-                KikiScreenEdgeGlowLayer(
-                    color: presentation.tint,
-                    companionColor: presentation.companionTint,
-                    opacity: opacity,
-                    glowScale: activeGlowScale(breathAmount: breathAmount),
-                    style: style
-                )
-
-                KikiScreenBorderShape()
-                    .trim(from: 0, to: traceProgress)
-                    .stroke(
-                        presentation.tint.opacity(opacity),
-                        style: StrokeStyle(
-                            lineWidth: activeLineWidth(breathAmount: breathAmount),
-                            lineCap: .round,
-                            lineJoin: .round
-                        )
-                    )
-                    .padding(KikiDesignTokens.Spacing.xxs)
-
-                KikiCornerAccentLayer(
-                    color: presentation.tint,
-                    opacity: opacity,
-                    style: style
-                )
-
-                KikiEdgeFeedbackToast(
-                    title: presentation.title,
-                    subtitle: presentation.subtitle,
-                    systemImage: presentation.systemImage,
-                    tint: presentation.tint,
-                    style: style
-                )
-                .padding(.top, style.toastTopPadding)
-                .opacity(toastVisible ? 1 : 0)
-                .offset(y: toastVisible ? 0 : -10)
+        ZStack(alignment: .top) {
+            if presentation.motion != .steady && edgeVisible {
+                TimelineView(.periodic(from: appearedAt, by: 1.0 / 30.0)) { timeline in
+                    ZStack {
+                        edgeChrome(at: timeline.date)
+                    }
+                }
+            } else {
+                edgeChrome(at: appearedAt)
             }
+
+            KikiEdgeFeedbackToast(
+                title: presentation.title,
+                subtitle: presentation.subtitle,
+                systemImage: presentation.systemImage,
+                tint: presentation.tint,
+                style: style
+            )
+            .padding(.top, style.toastTopPadding)
+            .opacity(toastVisible ? 1 : 0)
+            .offset(y: toastVisible ? 0 : -10)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

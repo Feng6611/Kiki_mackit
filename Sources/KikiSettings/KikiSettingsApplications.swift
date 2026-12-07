@@ -1,6 +1,33 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+private enum KikiApplicationRowCache {
+    struct Entry {
+        let displayName: String
+        let icon: NSImage?
+    }
+
+    private static var entries: [String: Entry] = [:]
+
+    static func entry(for bundleID: String) -> Entry {
+        if let cached = entries[bundleID] {
+            return cached
+        }
+        let resolved: Entry
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            resolved = Entry(
+                displayName: FileManager.default.displayName(atPath: url.path),
+                icon: NSWorkspace.shared.icon(forFile: url.path)
+            )
+        } else {
+            resolved = Entry(displayName: bundleID, icon: nil)
+        }
+        entries[bundleID] = resolved
+        return resolved
+    }
+}
+
 public struct KikiSettingsApplicationRow: View {
     private let bundleID: String
     private let removeAction: (String) -> Void
@@ -10,23 +37,20 @@ public struct KikiSettingsApplicationRow: View {
         self.removeAction = removeAction
     }
 
-    private var applicationURL: URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
-    }
-
-    private var displayName: String {
-        guard let applicationURL else {
-            return bundleID
-        }
-
-        return FileManager.default.displayName(atPath: applicationURL.path)
-    }
-
     public var body: some View {
+        let resolved = KikiApplicationRowCache.entry(for: bundleID)
         HStack(spacing: KikiSettingsSpacing.sm) {
-            icon
+            if let nsImage = resolved.icon {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .frame(width: 16, height: 16)
+            } else {
+                Image(systemName: "app")
+                    .frame(width: 16, height: 16)
+                    .foregroundStyle(.secondary)
+            }
 
-            Text(displayName)
+            Text(resolved.displayName)
                 .font(.caption)
                 .lineLimit(1)
                 .help(bundleID)
@@ -39,21 +63,8 @@ public struct KikiSettingsApplicationRow: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
-            .help("Remove \(displayName)")
-            .accessibilityLabel("Remove \(displayName)")
-        }
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        if let applicationURL {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: applicationURL.path))
-                .resizable()
-                .frame(width: 16, height: 16)
-        } else {
-            Image(systemName: "app")
-                .frame(width: 16, height: 16)
-                .foregroundStyle(.secondary)
+            .help("Remove \(resolved.displayName)")
+            .accessibilityLabel("Remove \(resolved.displayName)")
         }
     }
 }

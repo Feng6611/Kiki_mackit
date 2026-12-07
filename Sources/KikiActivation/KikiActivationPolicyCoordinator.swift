@@ -6,6 +6,7 @@ public final class KikiActivationPolicyCoordinator {
     private let prewarmsThroughDockOnFirstActivation: Bool
     private let logger: KikiActivationLogger?
     private var previousFrontmostApplication: NSRunningApplication?
+    private var activeSessions: Set<AnyHashable> = []
     private var didPrewarmDock = false
 
     public init(
@@ -65,10 +66,26 @@ public final class KikiActivationPolicyCoordinator {
         logger?.log("Restored previous frontmost app after promoted state")
     }
 
+    public func beginSession(id: AnyHashable, reason: String) {
+        let wasEmpty = activeSessions.isEmpty
+        activeSessions.insert(id)
+        if wasEmpty {
+            begin(reason: reason)
+        }
+    }
+
+    public func endSession(id: AnyHashable) {
+        guard activeSessions.remove(id) != nil, activeSessions.isEmpty else {
+            return
+        }
+        end()
+    }
+
     public func reset(
         toPolicy policy: NSApplication.ActivationPolicy,
         reason: String
     ) {
+        activeSessions.removeAll()
         previousFrontmostApplication = nil
         apply(policy: policy)
         logger?.log("Reset activation policy to \(String(describing: policy)) for reason: \(reason)")
@@ -77,7 +94,7 @@ public final class KikiActivationPolicyCoordinator {
     private func captureFrontmostApplicationIfNeeded() {
         guard let frontmostApplication = NSWorkspace.shared.frontmostApplication,
               frontmostApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
-            previousFrontmostApplication = nil
+            // Preserve an already-captured frontmost app if begin() is called again while promoted.
             return
         }
 

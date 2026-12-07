@@ -82,6 +82,8 @@ struct KikiWindowTests {
 
         #expect(controller.window?.isOpaque == false)
         #expect(controller.window?.styleMask == [.borderless])
+        #expect(controller.window?.canBecomeKey == true)
+        #expect(controller.window?.canBecomeMain == true)
         #expect(controller.window?.contentView?.layer?.cornerRadius == 20)
         #expect(controller.window?.contentView?.layer?.masksToBounds == true)
     }
