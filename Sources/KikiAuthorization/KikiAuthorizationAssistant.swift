@@ -6,20 +6,41 @@ import Foundation
 public final class KikiAuthorizationAssistant {
     public static let shared = KikiAuthorizationAssistant()
 
+    private let isAuthorized: @MainActor (KikiAuthorizationPanel) -> Bool
     private var overlayController: KikiAuthorizationOverlayWindowController?
-    private var activationObserver: NSObjectProtocol?
-    private var launchObserver: NSObjectProtocol?
-    private var terminateObserver: NSObjectProtocol?
+    private var applicationObservers: [NSObjectProtocol] = []
     private var screenParametersObserver: NSObjectProtocol?
-    private var axObserver: AXObserver?
-    private var observedSettingsAppElement: AXUIElement?
-    private var observedSettingsProcessID: pid_t?
+    private var axObservation: SettingsAXObservation?
     private var pendingSourceFrameInScreen: CGRect?
     private var didPresentOverlay = false
-    private var authorizationPollTimer: Timer?
-    private var presentedPanel: KikiAuthorizationPanel?
+    private(set) var authorizationPollTimer: Timer?
+    private(set) var presentedPanel: KikiAuthorizationPanel?
 
-    public init() {}
+    public init() {
+        isAuthorized = { $0.isAuthorized }
+    }
+
+    init(isAuthorized: @escaping @MainActor (KikiAuthorizationPanel) -> Bool) {
+        self.isAuthorized = isAuthorized
+    }
+
+    deinit {
+        let timer = authorizationPollTimer
+        let observers = applicationObservers
+        let screenObserver = screenParametersObserver
+        let observation = axObservation
+        let overlay = overlayController
+        // Keep the AX callback context alive until its main run loop source is removed.
+        let cleanup = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                timer?.invalidate()
+                Self.removeObservers(application: observers, screen: screenObserver)
+                observation?.stop()
+                overlay?.close()
+            }
+        }
+        DispatchQueue.main.async(execute: cleanup)
+    }
 
     public func present(
         panel: KikiAuthorizationPanel,
@@ -49,7 +70,6 @@ public final class KikiAuthorizationAssistant {
         dismiss()
 
         pendingSourceFrameInScreen = sourceFrameInScreen
-        presentedPanel = panel
         overlayController = KikiAuthorizationOverlayWindowController(
             hostApp: hostApp,
             panel: panel,
@@ -58,9 +78,9 @@ public final class KikiAuthorizationAssistant {
             tint: tint
         )
 
-        openSettings(for: panel)
+        beginAuthorizationPolling(for: panel)
         startTrackingSystemSettings()
-        startAuthorizationPolling(panel: panel)
+        openSettings(for: panel)
     }
 
     public func openSettings(for panel: KikiAuthorizationPanel) {
@@ -68,25 +88,9 @@ public final class KikiAuthorizationAssistant {
     }
 
     public func dismiss() {
-        if let activationObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
-            self.activationObserver = nil
-        }
-
-        if let screenParametersObserver {
-            NotificationCenter.default.removeObserver(screenParametersObserver)
-            self.screenParametersObserver = nil
-        }
-
-        if let launchObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(launchObserver)
-            self.launchObserver = nil
-        }
-
-        if let terminateObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(terminateObserver)
-            self.terminateObserver = nil
-        }
+        Self.removeObservers(application: applicationObservers, screen: screenParametersObserver)
+        applicationObservers.removeAll()
+        screenParametersObserver = nil
 
         stopAuthorizationPolling()
         tearDownAXObserver()
@@ -97,18 +101,30 @@ public final class KikiAuthorizationAssistant {
         didPresentOverlay = false
     }
 
-    private func startAuthorizationPolling(panel: KikiAuthorizationPanel) {
+    private static func removeObservers(application: [NSObjectProtocol], screen: NSObjectProtocol?) {
+        let workspaceNotifications = NSWorkspace.shared.notificationCenter
+        for observer in application {
+            workspaceNotifications.removeObserver(observer)
+        }
+        if let screen {
+            NotificationCenter.default.removeObserver(screen)
+        }
+    }
+
+    func beginAuthorizationPolling(for panel: KikiAuthorizationPanel) {
         stopAuthorizationPolling()
-        // Poll rather than observe: the accessibility and screen-recording
-        // APIs don't emit a change notification when the user flips their
-        // switch in System Settings. 1s is unobtrusive and matches the
-        // interaction speed of a person clicking a toggle.
-        authorizationPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.presentedPanel == panel else {
-                    return
-                }
-                if panel.isAuthorized {
+        presentedPanel = panel
+        startAuthorizationPolling(panel: panel)
+    }
+
+    private func startAuthorizationPolling(panel: KikiAuthorizationPanel) {
+        guard authorizationPollTimer == nil else { return }
+
+        // The permission APIs don't notify us when their switch changes in System Settings.
+        authorizationPollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.presentedPanel == panel else { return }
+                if self.isAuthorized(panel) {
                     self.dismiss()
                 }
             }
@@ -121,34 +137,23 @@ public final class KikiAuthorizationAssistant {
     }
 
     private func startTrackingSystemSettings() {
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshAXObserverRegistrationIfNeeded()
-                self?.refreshOverlayPosition()
-            }
-        }
+        applicationObservers = [
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+        ].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
+                [weak self] notification in
+                guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+                    as? NSRunningApplication else { return }
 
-        launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didLaunchApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            Task { @MainActor in
-                self?.handleApplicationLifecycle(notification: notification)
-            }
-        }
-
-        terminateObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didTerminateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            Task { @MainActor in
-                self?.handleApplicationLifecycle(notification: notification)
+                MainActor.assumeIsolated {
+                    self?.handleApplicationLifecycle(
+                        event: notification.name,
+                        bundleIdentifier: application.bundleIdentifier,
+                        processID: application.processIdentifier
+                    )
+                }
             }
         }
 
@@ -166,32 +171,44 @@ public final class KikiAuthorizationAssistant {
         refreshOverlayPosition()
     }
 
-    private func handleApplicationLifecycle(notification: Notification) {
-        guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              application.bundleIdentifier == KikiAuthorizationSettingsWindowLocator.bundleIdentifier else {
-            return
-        }
+    func handleApplicationLifecycle(event: Notification.Name, bundleIdentifier: String?, processID: pid_t) {
+        guard let panel = presentedPanel else { return }
+        let isSettings = bundleIdentifier == KikiAuthorizationSettingsWindowLocator.bundleIdentifier
+        let isActivation = event == NSWorkspace.didActivateApplicationNotification
 
-        if notification.name == NSWorkspace.didTerminateApplicationNotification {
-            if observedSettingsProcessID == application.processIdentifier {
+        if isSettings && event == NSWorkspace.didTerminateApplicationNotification {
+            stopAuthorizationPolling()
+            if axObservation?.processID == processID {
                 tearDownAXObserver()
             }
             overlayController?.hide()
             return
         }
 
-        refreshAXObserverRegistrationIfNeeded()
-        refreshOverlayPosition()
+        let settingsOpened = isSettings && (isActivation || event == NSWorkspace.didLaunchApplicationNotification)
+        let hostActivated = isActivation && processID == ProcessInfo.processInfo.processIdentifier
+        if (settingsOpened || hostActivated) && isAuthorized(panel) {
+            dismiss()
+            return
+        }
+        if settingsOpened {
+            startAuthorizationPolling(panel: panel)
+        }
+
+        if settingsOpened || isActivation {
+            refreshAXObserverRegistrationIfNeeded()
+            refreshOverlayPosition()
+        }
     }
 
     private func refreshAXObserverRegistrationIfNeeded() {
-        guard let settingsApp = NSRunningApplication
+        guard overlayController != nil, let settingsApp = NSRunningApplication
             .runningApplications(withBundleIdentifier: KikiAuthorizationSettingsWindowLocator.bundleIdentifier)
             .first else {
             return
         }
 
-        if observedSettingsProcessID == settingsApp.processIdentifier, axObserver != nil {
+        if axObservation?.processID == settingsApp.processIdentifier {
             return
         }
 
@@ -206,91 +223,93 @@ public final class KikiAuthorizationAssistant {
             return
         }
 
-        let appElement = AXUIElementCreateApplication(settingsApp.processIdentifier)
-        var observer: AXObserver?
-        let callback: AXObserverCallback = { _, _, _, refcon in
-            guard let refcon else {
-                return
-            }
-
-            let assistant = Unmanaged<KikiAuthorizationAssistant>
-                .fromOpaque(refcon)
-                .takeUnretainedValue()
-            Task { @MainActor in
-                assistant.refreshOverlayPosition()
-            }
+        axObservation = SettingsAXObservation.start(processID: settingsApp.processIdentifier) { [weak self] in
+            self?.refreshOverlayPosition()
         }
-
-        let result = AXObserverCreate(settingsApp.processIdentifier, callback, &observer)
-        guard result == .success, let observer else {
-            return
-        }
-
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
-        let notifications: [CFString] = [
-            kAXMovedNotification as CFString,
-            kAXResizedNotification as CFString,
-            kAXWindowMovedNotification as CFString,
-            kAXWindowResizedNotification as CFString,
-        ]
-
-        var didRegisterNotification = false
-        for notification in notifications {
-            let registrationResult = AXObserverAddNotification(
-                observer,
-                appElement,
-                notification,
-                refcon
-            )
-            if registrationResult == .success || registrationResult == .notificationAlreadyRegistered {
-                didRegisterNotification = true
-            }
-        }
-
-        guard didRegisterNotification else {
-            return
-        }
-
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
-        axObserver = observer
-        observedSettingsAppElement = appElement
-        observedSettingsProcessID = settingsApp.processIdentifier
     }
 
     private func tearDownAXObserver() {
-        if let axObserver,
-           let observedSettingsAppElement {
-            AXObserverRemoveNotification(axObserver, observedSettingsAppElement, kAXMovedNotification as CFString)
-            AXObserverRemoveNotification(axObserver, observedSettingsAppElement, kAXResizedNotification as CFString)
-            AXObserverRemoveNotification(axObserver, observedSettingsAppElement, kAXWindowMovedNotification as CFString)
-            AXObserverRemoveNotification(axObserver, observedSettingsAppElement, kAXWindowResizedNotification as CFString)
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(axObserver), .commonModes)
-        }
-
-        axObserver = nil
-        observedSettingsAppElement = nil
-        observedSettingsProcessID = nil
+        axObservation?.stop()
+        axObservation = nil
     }
 
     private func refreshOverlayPosition() {
+        guard let overlayController else { return }
         guard let snapshot = KikiAuthorizationSettingsWindowLocator.frontmostWindow() else {
-            overlayController?.hide()
+            overlayController.hide()
             return
         }
 
         if didPresentOverlay {
-            overlayController?.updatePosition(
+            overlayController.updatePosition(
                 settingsFrame: snapshot.frame,
                 visibleFrame: snapshot.visibleFrame
             )
             return
         }
 
-        overlayController?.present(
+        overlayController.present(
             from: pendingSourceFrameInScreen,
             settingsFrame: snapshot.frame,
             visibleFrame: snapshot.visibleFrame
         )
         didPresentOverlay = true
+    }
+}
+
+// The callback context outlives registration and holds the assistant weakly via onChange.
+@MainActor
+private final class SettingsAXObservation {
+    private static let notifications: [CFString] = [
+        kAXMovedNotification as CFString,
+        kAXResizedNotification as CFString,
+        kAXWindowMovedNotification as CFString,
+        kAXWindowResizedNotification as CFString,
+    ]
+
+    let processID: pid_t
+    private let observer: AXObserver
+    private let appElement: AXUIElement
+    private let onChange: @MainActor () -> Void
+
+    private init(processID: pid_t, observer: AXObserver, onChange: @escaping @MainActor () -> Void) {
+        self.processID = processID
+        self.observer = observer
+        self.appElement = AXUIElementCreateApplication(processID)
+        self.onChange = onChange
+    }
+
+    static func start(processID: pid_t, onChange: @escaping @MainActor () -> Void) -> SettingsAXObservation? {
+        let callback: AXObserverCallback = { _, _, _, refcon in
+            guard let refcon else { return }
+            MainActor.assumeIsolated {
+                let observation = Unmanaged<SettingsAXObservation>.fromOpaque(refcon).takeUnretainedValue()
+                observation.onChange()
+            }
+        }
+
+        var observer: AXObserver?
+        guard AXObserverCreate(processID, callback, &observer) == .success, let observer else { return nil }
+
+        let observation = SettingsAXObservation(processID: processID, observer: observer, onChange: onChange)
+        let refcon = Unmanaged.passUnretained(observation).toOpaque()
+        var didRegister = false
+        for notification in notifications {
+            let result = AXObserverAddNotification(observer, observation.appElement, notification, refcon)
+            if result == .success || result == .notificationAlreadyRegistered {
+                didRegister = true
+            }
+        }
+        guard didRegister else { return nil }
+
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        return observation
+    }
+
+    func stop() {
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        for notification in Self.notifications {
+            AXObserverRemoveNotification(observer, appElement, notification)
+        }
     }
 }

@@ -445,7 +445,10 @@ public final class KikiScreenEdgeOverlayController {
         }
 
         if existingPanels.count > panels.count {
-            existingPanels.dropFirst(panels.count).forEach { $0.orderOut(nil) }
+            existingPanels.dropFirst(panels.count).forEach {
+                $0.orderOut(nil)
+                $0.contentView = nil
+            }
         }
     }
 
@@ -519,146 +522,90 @@ public final class KikiScreenEdgeOverlayController {
     }
 }
 
+struct KikiScreenEdgeOverlayPulse: Hashable {
+    let halfCycle: TimeInterval
+    let minimumOpacity: Double
+    let maximumOpacity: Double
+    let minimumGlowScale: CGFloat
+    let maximumGlowScale: CGFloat
+
+    init?(motion: KikiScreenEdgeOverlayMotion, style: KikiScreenEdgeOverlayStyle, reduceMotion: Bool) {
+        guard !reduceMotion else { return nil }
+
+        switch motion {
+        case .steady:
+            return nil
+        case .breathing, .breathingWithEntryBurst:
+            halfCycle = max(1.8, style.breathingDuration) / 2
+            minimumOpacity = style.breathingMinOpacity
+            maximumOpacity = style.breathingMaxOpacity
+            minimumGlowScale = 1
+            maximumGlowScale = 1 + style.breathingGlowScale
+        case .blink:
+            halfCycle = max(0.08, style.blinkDuration)
+            minimumOpacity = 0.3
+            maximumOpacity = 1
+            minimumGlowScale = 0.96
+            maximumGlowScale = 1.12
+        }
+    }
+}
+
+struct KikiScreenEdgeOverlayTransition: Equatable {
+    enum Kind: Equatable {
+        case endEntryBurst
+        case fadeEdge
+        case fadeToast
+    }
+
+    let kind: Kind
+    let delay: TimeInterval
+
+    static func scheduled(
+        for presentation: KikiScreenEdgeOverlayPresentation,
+        style: KikiScreenEdgeOverlayStyle
+    ) -> [Self] {
+        var transitions = [Self(kind: .fadeToast, delay: presentation.toastDuration)]
+        if presentation.motion == .breathingWithEntryBurst {
+            transitions.append(Self(kind: .endEntryBurst, delay: style.entryBurstDuration))
+        }
+        if let edgeDuration = presentation.edgeDuration {
+            transitions.append(Self(kind: .fadeEdge, delay: edgeDuration))
+        }
+        // A delay outside the clock's range is effectively indefinite.
+        return transitions
+            .filter { !$0.delay.isNaN && $0.delay < Double(Int64.max) }
+            .sorted { $0.delay < $1.delay }
+    }
+}
+
 private struct KikiScreenEdgeOverlayView: View {
     let presentation: KikiScreenEdgeOverlayPresentation
     let style: KikiScreenEdgeOverlayStyle
 
-    @State private var appearedAt = Date()
-    @State private var edgeVisible = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var edgeVisible = true
     @State private var traceProgress: CGFloat = 0
     @State private var toastVisible = false
-    @State private var entryBurst = false
-
-    private func activeOpacity(breathAmount: Double) -> Double {
-        guard edgeVisible else {
-            return 0
-        }
-
-        let baseOpacity: Double
-        switch presentation.motion {
-        case .steady:
-            baseOpacity = style.breathingMaxOpacity
-        case .breathing, .breathingWithEntryBurst:
-            baseOpacity = style.breathingMinOpacity
-                + (style.breathingMaxOpacity - style.breathingMinOpacity) * breathAmount
-        case .blink:
-            baseOpacity = 0.3 + 0.7 * breathAmount
-        }
-
-        guard entryBurst else {
-            return baseOpacity
-        }
-        return min(1, baseOpacity + style.entryBurstOpacityBoost)
-    }
-
-    private func activeLineWidth(breathAmount: Double) -> CGFloat {
-        style.edgeLineWidth
-            + activeBreathingLineWidthBoost(breathAmount: breathAmount)
-            + (entryBurst ? style.entryBurstLineWidthBoost : 0)
-    }
-
-    private func activeBreathingLineWidthBoost(breathAmount: Double) -> CGFloat {
-        switch presentation.motion {
-        case .breathing, .breathingWithEntryBurst:
-            return style.breathingLineWidthBoost * CGFloat(breathAmount)
-        case .blink:
-            return style.breathingLineWidthBoost * CGFloat(0.25 + 0.75 * breathAmount)
-        case .steady:
-            return 0
-        }
-    }
-
-    private func activeGlowScale(breathAmount: Double) -> CGFloat {
-        guard edgeVisible else {
-            return 0
-        }
-
-        let baseScale: CGFloat
-        switch presentation.motion {
-        case .breathing, .breathingWithEntryBurst:
-            baseScale = 1 + style.breathingGlowScale * CGFloat(breathAmount)
-        case .blink:
-            baseScale = 0.96 + 0.16 * CGFloat(breathAmount)
-        case .steady:
-            baseScale = 1
-        }
-
-        return entryBurst ? baseScale + style.breathingGlowScale * 0.65 : baseScale
-    }
-
-    private func motionAmount(at date: Date) -> Double {
-        switch presentation.motion {
-        case .steady:
-            return 1
-        case .breathing, .breathingWithEntryBurst:
-            return oscillationAmount(
-                at: date,
-                cycleDuration: max(1.8, style.breathingDuration),
-                startsLow: true
-            )
-        case .blink:
-            return oscillationAmount(
-                at: date,
-                cycleDuration: max(0.16, style.blinkDuration * 2),
-                startsLow: false
-            )
-        }
-    }
-
-    private func oscillationAmount(
-        at date: Date,
-        cycleDuration: TimeInterval,
-        startsLow: Bool
-    ) -> Double {
-        let elapsed = max(0, date.timeIntervalSince(appearedAt))
-        let progress = elapsed.truncatingRemainder(dividingBy: cycleDuration) / cycleDuration
-        let phaseOffset = startsLow ? -Double.pi / 2 : 0
-        let raw = (sin(progress * 2 * Double.pi + phaseOffset) + 1) / 2
-        return min(max(raw, 0), 1)
-    }
-
-    @ViewBuilder
-    private func edgeChrome(at date: Date) -> some View {
-        let breathAmount = motionAmount(at: date)
-        let opacity = activeOpacity(breathAmount: breathAmount)
-
-        KikiScreenEdgeGlowLayer(
-            color: presentation.tint,
-            companionColor: presentation.companionTint,
-            opacity: opacity,
-            glowScale: activeGlowScale(breathAmount: breathAmount),
-            style: style
-        )
-
-        KikiScreenBorderShape()
-            .trim(from: 0, to: traceProgress)
-            .stroke(
-                presentation.tint.opacity(opacity),
-                style: StrokeStyle(
-                    lineWidth: activeLineWidth(breathAmount: breathAmount),
-                    lineCap: .round,
-                    lineJoin: .round
-                )
-            )
-            .padding(KikiDesignTokens.Spacing.xxs)
-
-        KikiCornerAccentLayer(
-            color: presentation.tint,
-            opacity: opacity,
-            style: style
-        )
-    }
+    @State private var entryBurstEnded = false
 
     var body: some View {
+        let pulse = KikiScreenEdgeOverlayPulse(motion: presentation.motion, style: style, reduceMotion: reduceMotion)
+        let entryBurst = presentation.motion == .breathingWithEntryBurst && !reduceMotion && !entryBurstEnded
+
         ZStack(alignment: .top) {
-            if presentation.motion != .steady && edgeVisible {
-                TimelineView(.periodic(from: appearedAt, by: 1.0 / 30.0)) { timeline in
-                    ZStack {
-                        edgeChrome(at: timeline.date)
-                    }
-                }
-            } else {
-                edgeChrome(at: appearedAt)
+            if edgeVisible {
+                KikiScreenEdgeChrome(
+                    color: presentation.tint,
+                    companionColor: presentation.companionTint,
+                    style: style,
+                    pulse: pulse,
+                    traceProgress: traceProgress,
+                    entryBurst: entryBurst
+                )
+                .id(pulse)
+                .opacity(traceProgress == 0 ? 0 : 1)
+                .transition(.opacity)
             }
 
             KikiEdgeFeedbackToast(
@@ -670,42 +617,96 @@ private struct KikiScreenEdgeOverlayView: View {
             )
             .padding(.top, style.toastTopPadding)
             .opacity(toastVisible ? 1 : 0)
-            .offset(y: toastVisible ? 0 : -10)
+            .offset(y: toastVisible || reduceMotion ? 0 : -10)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear {
-            appearedAt = Date()
-            let shouldBurst = presentation.motion == .breathingWithEntryBurst
-            entryBurst = shouldBurst
+        .task { await runTransitions() }
+    }
 
-            withAnimation(.easeOut(duration: 0.42)) {
-                edgeVisible = true
-                traceProgress = 1
-                toastVisible = true
+    @MainActor
+    private func runTransitions() async {
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.42)) {
+            traceProgress = 1
+            toastVisible = true
+        }
+
+        for transition in KikiScreenEdgeOverlayTransition.scheduled(for: presentation, style: style) {
+            do {
+                try await clock.sleep(until: start.advanced(by: .seconds(max(0, transition.delay))))
+                try Task.checkCancellation()
+            } catch {
+                return
             }
 
-            if shouldBurst {
-                DispatchQueue.main.asyncAfter(deadline: .now() + style.entryBurstDuration) {
-                    withAnimation(.easeOut(duration: 0.36)) {
-                        entryBurst = false
-                    }
+            switch transition.kind {
+            case .endEntryBurst:
+                withAnimation(.easeOut(duration: 0.36)) {
+                    entryBurstEnded = true
                 }
-            }
-
-            if let edgeDuration = presentation.edgeDuration {
-                DispatchQueue.main.asyncAfter(deadline: .now() + edgeDuration) {
-                    withAnimation(.easeOut(duration: 0.34)) {
-                        edgeVisible = false
-                    }
+            case .fadeEdge:
+                withAnimation(.easeOut(duration: 0.34)) {
+                    edgeVisible = false
                 }
-            }
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + presentation.toastDuration) {
+            case .fadeToast:
                 withAnimation(.easeInOut(duration: style.toastFadeOutDuration)) {
                     toastVisible = false
                 }
+            }
+        }
+    }
+}
+
+private struct KikiScreenEdgeChrome: View {
+    let color: Color
+    let companionColor: Color
+    let style: KikiScreenEdgeOverlayStyle
+    let pulse: KikiScreenEdgeOverlayPulse?
+    let traceProgress: CGFloat
+    let entryBurst: Bool
+
+    @State private var bright = false
+
+    var body: some View {
+        let maximumOpacity = pulse?.maximumOpacity ?? style.breathingMaxOpacity
+        let opacity = bright ? 1 : (pulse?.minimumOpacity ?? maximumOpacity) / max(maximumOpacity, 0.001)
+        let glowScale = bright ? pulse?.maximumGlowScale : pulse?.minimumGlowScale
+        let lineWidth = style.edgeLineWidth
+            + (pulse == nil ? 0 : style.breathingLineWidthBoost)
+            + (entryBurst ? style.entryBurstLineWidthBoost : 0)
+
+        ZStack {
+            KikiScreenEdgeGlowLayer(
+                color: color,
+                companionColor: companionColor,
+                glowScale: glowScale ?? 1,
+                burstScale: entryBurst ? 1 + style.breathingGlowScale * 0.65 : 1,
+                style: style
+            )
+
+            KikiScreenBorderShape()
+                .trim(from: 0, to: traceProgress)
+                .stroke(
+                    color,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+                )
+                .padding(KikiDesignTokens.Spacing.xxs)
+
+            KikiCornerAccentLayer(color: color, style: style)
+        }
+        .opacity(opacity)
+        .opacity(min(1, maximumOpacity + (entryBurst ? style.entryBurstOpacityBoost : 0)))
+        .task {
+            guard let pulse, !Task.isCancelled else { return }
+            // Only opacity and anchored glow transforms change during a pulse.
+            withAnimation(.easeInOut(duration: pulse.halfCycle).repeatForever(autoreverses: true)) {
+                bright = true
             }
         }
     }
@@ -780,14 +781,14 @@ private struct KikiScreenBorderShape: Shape {
 private struct KikiScreenEdgeGlowLayer: View {
     let color: Color
     let companionColor: Color
-    let opacity: Double
     let glowScale: CGFloat
+    let burstScale: CGFloat
     let style: KikiScreenEdgeOverlayStyle
 
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(color.opacity(opacity * style.washOpacity))
+                .fill(color.opacity(style.washOpacity))
 
             VStack(spacing: 0) {
                 glow(.top)
@@ -809,54 +810,61 @@ private struct KikiScreenEdgeGlowLayer: View {
         case .top:
             LinearGradient(
                 colors: [
-                    color.opacity(opacity * KikiScreenEdgeOverlayStyle.glowEdgeCore),
-                    companionColor.opacity(opacity * KikiScreenEdgeOverlayStyle.glowCompanion),
+                    color.opacity(KikiScreenEdgeOverlayStyle.glowEdgeCore),
+                    companionColor.opacity(KikiScreenEdgeOverlayStyle.glowCompanion),
                     .clear
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: style.glowDepth * glowScale)
+            .frame(height: style.glowDepth)
+            .scaleEffect(x: 1, y: glowScale, anchor: .top)
+            .scaleEffect(x: 1, y: burstScale, anchor: .top)
         case .bottom:
             LinearGradient(
                 colors: [
                     .clear,
-                    companionColor.opacity(opacity * KikiScreenEdgeOverlayStyle.glowCompanion),
-                    color.opacity(opacity * KikiScreenEdgeOverlayStyle.glowEdgeEnd)
+                    companionColor.opacity(KikiScreenEdgeOverlayStyle.glowCompanion),
+                    color.opacity(KikiScreenEdgeOverlayStyle.glowEdgeEnd)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: style.glowDepth * glowScale)
+            .frame(height: style.glowDepth)
+            .scaleEffect(x: 1, y: glowScale, anchor: .bottom)
+            .scaleEffect(x: 1, y: burstScale, anchor: .bottom)
         case .leading:
             LinearGradient(
                 colors: [
-                    color.opacity(opacity * KikiScreenEdgeOverlayStyle.glowCornerCore),
-                    companionColor.opacity(opacity * KikiScreenEdgeOverlayStyle.glowCornerCompanion),
+                    color.opacity(KikiScreenEdgeOverlayStyle.glowCornerCore),
+                    companionColor.opacity(KikiScreenEdgeOverlayStyle.glowCornerCompanion),
                     .clear
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: style.sideGlowDepth * glowScale)
+            .frame(width: style.sideGlowDepth)
+            .scaleEffect(x: glowScale, y: 1, anchor: .leading)
+            .scaleEffect(x: burstScale, y: 1, anchor: .leading)
         case .trailing:
             LinearGradient(
                 colors: [
                     .clear,
-                    companionColor.opacity(opacity * KikiScreenEdgeOverlayStyle.glowCornerCompanion),
-                    color.opacity(opacity * KikiScreenEdgeOverlayStyle.glowCornerCore)
+                    companionColor.opacity(KikiScreenEdgeOverlayStyle.glowCornerCompanion),
+                    color.opacity(KikiScreenEdgeOverlayStyle.glowCornerCore)
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: style.sideGlowDepth * glowScale)
+            .frame(width: style.sideGlowDepth)
+            .scaleEffect(x: glowScale, y: 1, anchor: .trailing)
+            .scaleEffect(x: burstScale, y: 1, anchor: .trailing)
         }
     }
 }
 
 private struct KikiCornerAccentLayer: View {
     let color: Color
-    let opacity: Double
     let style: KikiScreenEdgeOverlayStyle
 
     var body: some View {
@@ -886,14 +894,14 @@ private struct KikiCornerAccentLayer: View {
     private func corner(length: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(color.opacity(opacity))
+                .fill(color)
                 .frame(width: length, height: style.cornerThickness)
             Rectangle()
-                .fill(color.opacity(opacity))
+                .fill(color)
                 .frame(width: style.cornerThickness, height: length)
         }
         .shadow(
-            color: color.opacity(opacity * KikiScreenEdgeOverlayStyle.glowShadow),
+            color: color.opacity(KikiScreenEdgeOverlayStyle.glowShadow),
             radius: style.cornerShadowRadius,
             x: 0,
             y: 0

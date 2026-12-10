@@ -1,4 +1,5 @@
-import KikiOverlay
+import Foundation
+@testable import KikiOverlay
 import Testing
 
 struct KikiOverlayTests {
@@ -95,5 +96,70 @@ struct KikiOverlayTests {
 
         controller.hideImmediately()
         #expect(!controller.isPresenting)
+    }
+
+    @Test("A persistent edge ends its entry burst and fades its toast while continuing to breathe")
+    func persistentOverlayTransitions() throws {
+        let presentation = KikiScreenEdgeOverlayPresentation.lockStarted(toastDuration: 5)
+        let style = KikiScreenEdgeOverlayStyle.default
+        let transitions = KikiScreenEdgeOverlayTransition.scheduled(for: presentation, style: style)
+
+        #expect(transitions.map(\.kind) == [.endEntryBurst, .fadeToast])
+        #expect(transitions.map(\.delay) == [style.entryBurstDuration, presentation.toastDuration])
+
+        let pulse = try #require(KikiScreenEdgeOverlayPulse(
+            motion: presentation.motion, style: style, reduceMotion: false
+        ))
+        #expect(pulse == KikiScreenEdgeOverlayPulse(motion: .breathing, style: style, reduceMotion: false))
+        #expect(pulse.halfCycle == style.breathingDuration / 2)
+        #expect(pulse.minimumOpacity == style.breathingMinOpacity)
+        #expect(pulse.maximumOpacity == style.breathingMaxOpacity)
+        #expect(pulse.minimumGlowScale == 1)
+        #expect(pulse.maximumGlowScale == 1 + style.breathingGlowScale)
+    }
+
+    @Test("Momentary edges can fade before or after the toast")
+    func momentaryOverlayTransitions() {
+        let style = KikiScreenEdgeOverlayStyle.default
+        let unlock = KikiScreenEdgeOverlayPresentation.lockEnded()
+        let warning = KikiScreenEdgeOverlayPresentation.warning(toastDuration: 1, edgeDuration: 1.2)
+
+        let unlockTransitions = KikiScreenEdgeOverlayTransition.scheduled(for: unlock, style: style)
+        #expect(unlockTransitions.map(\.kind) == [.endEntryBurst, .fadeEdge, .fadeToast])
+        #expect(unlockTransitions.map(\.delay) == [style.entryBurstDuration, 1.5, 5])
+
+        let warningTransitions = KikiScreenEdgeOverlayTransition.scheduled(for: warning, style: style)
+        #expect(warningTransitions.map(\.kind) == [.fadeToast, .fadeEdge])
+        #expect(warningTransitions.map(\.delay) == [1, 1.2])
+    }
+
+    @Test("Blink pulses at the blink cadence and steady mode has no pulse")
+    func blinkAndSteadyMotion() throws {
+        let style = KikiScreenEdgeOverlayStyle.default
+        let blink = try #require(KikiScreenEdgeOverlayPulse(motion: .blink, style: style, reduceMotion: false))
+        #expect(blink.halfCycle == style.blinkDuration)
+        #expect(blink.minimumOpacity == 0.3)
+        #expect(blink.maximumOpacity == 1)
+        #expect(KikiScreenEdgeOverlayPulse(motion: .steady, style: style, reduceMotion: false) == nil)
+    }
+
+    @Test(
+        "Reduce Motion disables repeating overlay effects",
+        arguments: [KikiScreenEdgeOverlayMotion.breathing, .breathingWithEntryBurst, .blink, .steady]
+    )
+    func reduceMotionDisablesPulse(motion: KikiScreenEdgeOverlayMotion) {
+        #expect(KikiScreenEdgeOverlayPulse(motion: motion, style: .default, reduceMotion: true) == nil)
+    }
+
+    @Test("The overlay has no frame polling view")
+    func overlayHasNoFramePollingView() throws {
+        let packageRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let sourceURL = packageRoot.appendingPathComponent("Sources/KikiOverlay/KikiOverlay.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+
+        #expect(!source.contains("TimelineView"))
     }
 }
