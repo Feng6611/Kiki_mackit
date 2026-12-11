@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 (unreleased)
+## 0.13.0 - 2026-12-11
 
 ### Added
 
@@ -8,6 +8,8 @@
   `KikiWindowReader` and `.kikiWindowReader(_:)`, `KikiSheetHostFitter`, and
   `KikiPanelController` with HUD and utility presets. The sheet fitter restores
   the original height at the window's current position.
+- `KikiActivationPolicyCoordinator` adds ref-counted `beginSession(id:reason:)`
+  and `endSession(id:)` sessions while preserving `previousFrontmostApplication`.
 - `KikiSettingsCoordinatorView(coordinator:layout:content:)` takes a shared
   `KikiSettingsWindowLayout` and uses the controller's layout when omitted.
 - `KikiScreenEdgeOverlayPresentation.persistent` and `.ended` provide
@@ -18,6 +20,17 @@
 
 ### Changed
 
+- `KikiOverlay` replaces the 30 FPS `TimelineView` body recomputation with
+  Core Animation opacity and glow-scale pulses, respects Reduce Motion, uses a
+  cancellable `.task` clock for entry/edge/toast transitions, and detaches
+  excess screen panel content views on hide or screen removal.
+- `KikiAuthorizationAssistant` stops its 1 Hz authorization poll timer when
+  System Settings terminates, resumes or dismisses when Settings or the host
+  app activates, and wraps `AXObserver` callbacks in a safely cleaned-up
+  observation object on deinitialization.
+- `KikiWindow` allows `.transparentUtility` borderless windows to become key
+  and main; `KikiApplicationIcon.current` and `KikiSettingsApplicationRow`
+  cache lookups.
 - Trigger corners use mouse-movement events and a one-shot dwell timer.
   The legacy `pollingInterval` parameter and property are still accepted.
   Call `configurationDidChange()` after editing the provider's settings to
