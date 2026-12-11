@@ -27,18 +27,7 @@ public final class KikiActivationPolicyCoordinator {
         prewarmDockIfNeeded()
         apply(policy: .regular)
 
-        if #available(macOS 14.0, *) {
-            if let frontmostApplication = NSWorkspace.shared.frontmostApplication,
-               frontmostApplication.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-               NSRunningApplication.current.activate(from: frontmostApplication) {
-                logger?.log("Promoted app to regular for reason: \(reason)")
-                return
-            }
-
-            NSApplication.shared.activate()
-        } else {
-            NSApplication.shared.activate(ignoringOtherApps: true)
-        }
+        KikiCore.KikiAppActivation.activate()
 
         logger?.log("Promoted app to regular for reason: \(reason)")
     }

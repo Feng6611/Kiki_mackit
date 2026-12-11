@@ -73,10 +73,14 @@ public enum KikiMenuItem {
              .about(let title, _):
             return title
         case .quit(let appName, _):
-            return String(localized: "Quit \(appName)", bundle: .main, comment: "Menu item. Callers must provide 'Quit %@' in their app's Localizable.xcstrings.")
+            return Self.quitTitle(appName: appName)
         case .separator:
             return nil
         }
+    }
+
+    fileprivate static func quitTitle(appName: String) -> String {
+        String(format: KikiLocalization.string("Quit %@", module: .module), locale: .current, appName)
     }
 
     public var isEnabled: Bool {
@@ -162,7 +166,7 @@ public enum KikiMenuBuilder {
                 ))
             case .quit(let appName, let action):
                 menu.addItem(makeActionItem(
-                    title: String(localized: "Quit \(appName)", bundle: .main, comment: "Menu item. Callers must provide 'Quit %@' in their app's Localizable.xcstrings."),
+                    title: KikiMenuItem.quitTitle(appName: appName),
                     shortcut: .quit,
                     isEnabled: true,
                     action: action
@@ -319,7 +323,8 @@ public final class KikiMenuBarController: NSObject {
     }
 
     deinit {
-        NSStatusBar.system.removeStatusItem(statusItem)
+        let item = statusItem
+        kikiCleanUpOnMain { NSStatusBar.system.removeStatusItem(item) }
     }
 
     public func updateButtonImage(
@@ -439,14 +444,14 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
     private let title: String
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
+    private var content: (() -> Content)?
     private let onWillShow: (@MainActor () -> Void)?
     private let contextMenuItems: (@MainActor () -> [KikiMenuItem])?
     private var dropConfiguration: KikiMenuBarDropConfiguration?
     private weak var dropWindow: NSWindow?
     private var dropWindowDelegate: KikiMenuBarDropWindowDelegate?
-    private var dropWindowMonitor: Timer?
-    private var dropWindowRetryScheduled = false
-    private var didRetryDropWindowOnNextTurn = false
+    private var dropWindowObservation: NSKeyValueObservation?
+    private var screenParametersObserver: NSObjectProtocol?
 
     public init(
         title: String,
@@ -462,6 +467,7 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
     ) {
         self.title = title
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.content = content
         self.onWillShow = onWillShow
         self.contextMenuItems = contextMenuItems
         super.init()
@@ -472,11 +478,9 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
             accessibilityDescription: accessibilityDescription ?? title,
             tooltip: tooltip ?? title
         )
-        configurePopover(
-            popoverSize: popoverSize,
-            behavior: behavior,
-            content: content()
-        )
+        popover.behavior = behavior
+        popover.animates = true
+        popover.contentSize = popoverSize
     }
 
     /// Creates a popover controller that also accepts host-defined pasteboard drops.
@@ -510,12 +514,18 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
     }
 
     deinit {
-        dropWindowMonitor?.invalidate()
-        MainActor.assumeIsolated {
-            if let dropWindow, let dropWindowDelegate {
-                dropWindowDelegate.remove(from: dropWindow)
-            }
-            NSStatusBar.system.removeStatusItem(statusItem)
+        let observation = dropWindowObservation
+        let screenObserver = screenParametersObserver
+        let item = statusItem
+        let popover = popover
+        let window = dropWindow
+        let delegate = dropWindowDelegate
+        kikiCleanUpOnMain {
+            observation?.invalidate()
+            if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+            if let window, let delegate { delegate.remove(from: window) }
+            if popover.isShown { popover.close() }
+            NSStatusBar.system.removeStatusItem(item)
         }
     }
 
@@ -554,17 +564,22 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
     public func setDropHandler(_ configuration: KikiMenuBarDropConfiguration?) {
         guard let configuration, !configuration.acceptedTypes.isEmpty else {
             dropConfiguration = nil
-            dropWindowMonitor?.invalidate()
-            dropWindowMonitor = nil
-            dropWindowRetryScheduled = false
+            dropWindowObservation?.invalidate()
+            dropWindowObservation = nil
+            if let screenParametersObserver {
+                NotificationCenter.default.removeObserver(screenParametersObserver)
+                self.screenParametersObserver = nil
+            }
             removeDropWindowDelegate()
             return
         }
 
         dropConfiguration = configuration
-        didRetryDropWindowOnNextTurn = false
-        startDropWindowMonitorIfNeeded()
-        reconcileDropWindow(updateExistingConfiguration: true)
+        if dropWindowObservation == nil {
+            observeDropWindow()
+        } else {
+            reconcileDropWindow(updateExistingConfiguration: true)
+        }
     }
 
     public func close(_ sender: Any? = nil) {
@@ -587,6 +602,12 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
             return
         }
 
+        if let content {
+            self.content = nil
+            let size = popover.contentSize
+            popover.contentViewController = NSHostingController(rootView: content())
+            popover.contentSize = size
+        }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
@@ -618,17 +639,6 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
         updateButtonImage(systemImageName: systemImageName, accessibilityDescription: accessibilityDescription)
     }
 
-    private func configurePopover(
-        popoverSize: CGSize,
-        behavior: NSPopover.Behavior,
-        content: Content
-    ) {
-        popover.behavior = behavior
-        popover.animates = true
-        popover.contentSize = popoverSize
-        popover.contentViewController = NSHostingController(rootView: content)
-    }
-
     @objc private func togglePopover(_ sender: Any?) {
         if isContextClick(NSApp.currentEvent) {
             showContextMenu()
@@ -652,31 +662,24 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
         statusItem.kikiShowMenu(menu)
     }
 
-    private func startDropWindowMonitorIfNeeded() {
-        guard dropWindowMonitor == nil else { return }
-        dropWindowMonitor = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.reconcileDropWindow()
-            }
+    private func observeDropWindow() {
+        guard let button = statusItem.button else { return }
+        dropWindowObservation = button.observe(\.window, options: [.initial, .new]) { [weak self] _, _ in
+            kikiCleanUpOnMain { [weak self] in self?.reconcileDropWindow() }
         }
-    }
-
-    private func scheduleDropWindowRetry() {
-        guard !dropWindowRetryScheduled, !didRetryDropWindowOnNextTurn else { return }
-        dropWindowRetryScheduled = true
-        didRetryDropWindowOnNextTurn = true
-        Task { @MainActor [weak self] in
-            await Task.yield()
-            guard let self else { return }
-            self.dropWindowRetryScheduled = false
-            self.reconcileDropWindow()
+        screenParametersObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcileDropWindow() }
         }
     }
 
     private func reconcileDropWindow(updateExistingConfiguration: Bool = false) {
         guard let configuration = dropConfiguration else { return }
         guard let button = statusItem.button, let window = button.window else {
-            scheduleDropWindowRetry()
+            removeDropWindowDelegate()
             return
         }
 
@@ -691,7 +694,6 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
                 dropWindowDelegate.update(configuration: configuration)
                 window.registerForDraggedTypes(configuration.acceptedTypes)
             }
-            didRetryDropWindowOnNextTurn = false
             return
         }
 
@@ -703,7 +705,6 @@ public final class KikiMenuBarPopoverController<Content: View>: NSObject {
         )
         self.dropWindow = window
         dropWindowDelegate = destination
-        didRetryDropWindowOnNextTurn = false
         destination.install(on: window, acceptedTypes: configuration.acceptedTypes)
     }
 
@@ -725,7 +726,7 @@ final class KikiMenuBarDropWindowDelegate: NSObject, NSWindowDelegate, NSDraggin
     private var configuration: KikiMenuBarDropConfiguration
     private weak var statusButton: NSButton?
     private var isTrackingDrag = false
-    let originalDelegate: (any NSWindowDelegate)?
+    private(set) weak var originalDelegate: (any NSWindowDelegate)?
 
     init(
         configuration: KikiMenuBarDropConfiguration,
@@ -902,5 +903,13 @@ private extension NSStatusItem {
         }
         self.menu = menu
         button?.performClick(nil)
+    }
+}
+
+private func kikiCleanUpOnMain(_ work: @escaping @MainActor () -> Void) {
+    if Thread.isMainThread {
+        MainActor.assumeIsolated { work() }
+    } else {
+        DispatchQueue.main.async { work() }
     }
 }

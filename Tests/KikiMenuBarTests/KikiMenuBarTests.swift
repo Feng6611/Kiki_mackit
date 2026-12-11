@@ -12,6 +12,20 @@ private final class DropDelegateForwardingProbe: NSObject, NSWindowDelegate {
     }
 }
 
+// Single ownership transfer from the test's MainActor to a detached task.
+private final class ControllerOwner: @unchecked Sendable {
+    private var controllers: [AnyObject]
+
+    init(_ controllers: [AnyObject]) {
+        self.controllers = controllers
+    }
+
+    func release() -> Bool {
+        controllers.removeAll()
+        return !Thread.isMainThread
+    }
+}
+
 struct KikiMenuBarTests {
     @MainActor
     @Test("Menu item metadata is exposed for adapters")
@@ -161,18 +175,50 @@ struct KikiMenuBarTests {
     }
 
     @MainActor
-    @Test("Popover controller is constructible with SwiftUI content")
-    func popoverControllerIsConstructible() {
+    @Test("Popover builds SwiftUI content on first show only")
+    func popoverBuildsContentLazily() {
+        var builds = 0
         let controller = KikiMenuBarPopoverController(
             title: "Kiki Test",
             systemImageName: "bolt",
             popoverSize: CGSize(width: 240, height: 180)
         ) {
+            let _ = builds += 1
             Text("Ready")
         }
 
         #expect(!controller.isShown)
         #expect(controller.makeContextMenu() == nil)
+        #expect(builds == 0)
+        controller.show()
+        controller.close()
+        controller.show()
+        controller.close()
+        #expect(builds == 1)
+    }
+
+    @MainActor
+    @Test("Menu controllers can be released off the main thread")
+    func releaseControllersOffMain() async throws {
+        var menu: KikiMenuBarController? = KikiMenuBarController(title: "Kiki Test") { [] }
+        var popover: KikiMenuBarPopoverController<Text>? = KikiMenuBarPopoverController(
+            title: "Kiki Test",
+            systemImageName: "bolt",
+            popoverSize: CGSize(width: 240, height: 180),
+            dropConfiguration: KikiMenuBarDropConfiguration(acceptedTypes: [.string], onDrop: { _ in true })
+        ) {
+            Text("Ready")
+        }
+        weak var weakMenu = menu
+        weak var weakPopover = popover
+        let owner = ControllerOwner([try #require(menu), try #require(popover)])
+        menu = nil
+        popover = nil
+
+        let releasedOffMain = await Task.detached { owner.release() }.value
+        #expect(releasedOffMain)
+        #expect(weakMenu == nil)
+        #expect(weakPopover == nil)
     }
 
     @MainActor
@@ -296,6 +342,20 @@ struct KikiMenuBarTests {
         #expect(originalDelegate.resizeNotificationCount == 1)
 
         window.delegate = originalDelegate
+    }
+
+    @MainActor
+    @Test("Window drop delegate leaves the original delegate weakly held")
+    func dropWindowDelegateDoesNotRetainOriginalDelegate() {
+        var original: DropDelegateForwardingProbe? = DropDelegateForwardingProbe()
+        let destination = KikiMenuBarDropWindowDelegate(
+            configuration: KikiMenuBarDropConfiguration(acceptedTypes: [.string], onDrop: { _ in true }),
+            statusButton: NSStatusBarButton(frame: .zero),
+            originalDelegate: original
+        )
+        #expect(destination.originalDelegate != nil)
+        original = nil
+        #expect(destination.originalDelegate == nil)
     }
 
     @MainActor

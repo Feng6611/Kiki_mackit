@@ -3,6 +3,21 @@ import SwiftUI
 import Testing
 
 struct KikiPaywallTests {
+    @Test("Paywall action identities are stable across transient button state")
+    func stableActionIdentity() {
+        let first = KikiPaywallActionConfig(title: "Restore") {}
+        let second = KikiPaywallActionConfig(title: "Restore", isLoading: true, isEnabled: false) {}
+        let link = KikiPaywallActionConfig(title: "Restore", style: .footerLink) {}
+        let other = KikiPaywallActionConfig(title: "Retry") {}
+        let explicit = UUID()
+        let action = KikiPaywallActionConfig(id: explicit, title: "Restore") {}
+
+        #expect(first.id == second.id)
+        #expect(first.id != link.id)
+        #expect(first.id != other.id)
+        #expect(action.id == explicit)
+    }
+
     @Test("Onboarding paywall stays within the welcome window")
     func onboardingPaywallStaysWithinWelcomeWindow() {
         #expect(KikiPaywallSheetSize.onboarding.width == 520)

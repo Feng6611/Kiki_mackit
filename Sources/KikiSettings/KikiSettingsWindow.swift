@@ -103,7 +103,8 @@ public final class KikiSettingsWindowController {
     private let maximumContentSize: CGSize
     private weak var settingsWindow: (any KikiSettingsWindowManaging)?
 
-    public init(
+    @available(*, deprecated, message: "Use KikiSettingsWindowLayout instead.")
+    public convenience init(
         frameAutosaveName: String,
         idealContentSize: CGSize = CGSize(
             width: KikiSettingsDefaults.windowWidth,
@@ -119,22 +120,28 @@ public final class KikiSettingsWindowController {
         ),
         windowTitle: String = "Settings"
     ) {
+        self.init(frameAutosaveName: frameAutosaveName, ideal: idealContentSize,
+                  minimum: minimumContentSize, maximum: maximumContentSize)
+    }
+
+    public convenience init(frameAutosaveName: String, layout: KikiSettingsWindowLayout) {
+        self.init(frameAutosaveName: frameAutosaveName, ideal: layout.ideal,
+                  minimum: layout.minimum, maximum: layout.maximum)
+    }
+
+    public convenience init(frameAutosaveName: String) {
+        self.init(frameAutosaveName: frameAutosaveName, layout: KikiSettingsWindowLayout())
+    }
+
+    private init(frameAutosaveName: String, ideal: CGSize, minimum: CGSize, maximum: CGSize) {
         self.frameAutosaveName = NSWindow.FrameAutosaveName(frameAutosaveName)
-        self.idealContentSize = idealContentSize
-        self.minimumContentSize = minimumContentSize
-        self.maximumContentSize = maximumContentSize
-        // Retained for source compatibility. Exact view registration makes
-        // title-based window discovery unnecessary.
-        _ = windowTitle
+        self.idealContentSize = ideal
+        self.minimumContentSize = minimum
+        self.maximumContentSize = maximum
     }
 
     public var layout: KikiSettingsWindowLayout {
         KikiSettingsWindowLayout(ideal: idealContentSize, minimum: minimumContentSize, maximum: maximumContentSize)
-    }
-
-    public convenience init(frameAutosaveName: String, layout: KikiSettingsWindowLayout) {
-        self.init(frameAutosaveName: frameAutosaveName, idealContentSize: layout.ideal,
-                  minimumContentSize: layout.minimum, maximumContentSize: layout.maximum)
     }
 
     public var isVisible: Bool {

@@ -115,10 +115,15 @@ public struct KikiOnboardingNavigation {
 }
 
 public enum KikiOnboardingStep {
+    @available(*, deprecated, message: "Use .custom(id:view:) for app-owned onboarding steps.")
     case welcome(KikiOnboardingWelcomeContent)
+    @available(*, deprecated, message: "Use .custom(id:view:) for app-owned onboarding steps.")
     case features(KikiOnboardingFeatureContent)
+    @available(*, deprecated, message: "Use .custom(id:view:) for app-owned onboarding steps.")
     case permission(KikiOnboardingPermissionContent)
+    @available(*, deprecated, message: "Use .custom(id:view:) for app-owned onboarding steps.")
     case success(KikiOnboardingSuccessContent)
+    @available(*, deprecated, message: "Use .custom(id:view:) for app-owned onboarding steps.")
     case paywallHandoff
     case custom(id: String, view: @MainActor (KikiOnboardingNavigation) -> AnyView)
 

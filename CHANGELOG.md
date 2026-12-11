@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.13.0 (unreleased)
+
+### Added
+
+- `KikiWindow` exposes `KikiAppActivation.activate()`, `KikiFirstClickHostingView`,
+  `KikiWindowReader` and `.kikiWindowReader(_:)`, `KikiSheetHostFitter`, and
+  `KikiPanelController` with HUD and utility presets. The sheet fitter restores
+  the original height at the window's current position.
+- `KikiSettingsCoordinatorView(coordinator:layout:content:)` takes a shared
+  `KikiSettingsWindowLayout` and uses the controller's layout when omitted.
+- `KikiScreenEdgeOverlayPresentation.persistent` and `.ended` provide
+  product-neutral overlay presets with caller-owned copy and symbols.
+- Default library strings have bundled English, Simplified Chinese, Japanese,
+  German and French translations. Existing host catalog entries override
+  package copy key by key. Run `script/list_localization_keys.sh` for the keys.
+
+### Changed
+
+- Trigger corners use mouse-movement events and a one-shot dwell timer.
+  The legacy `pollingInterval` parameter and property are still accepted.
+  Call `configurationDidChange()` after editing the provider's settings to
+  apply them immediately, including cancellation when the setting is disabled.
+- Menu bar popovers build their content on first show. Drop registration follows
+  status button window changes, and status item cleanup runs on the main thread.
+- Paywall actions without explicit IDs derive a stable UUID from title and
+  style. Give distinct IDs to actions that share both. Default paywall and
+  review icons use `KikiApplicationIcon.current`.
+- Explicit dimensions on the legacy Settings coordinator initializer apply
+  even when they equal the package defaults, subject to the layout bounds.
+
+### Deprecated
+
+- Settings coordinator dimension overloads and the window controller's
+  legacy `windowTitle:` initializer. Use `KikiSettingsWindowLayout`.
+- Onboarding `.welcome`, `.features`, `.permission`, `.success`, and
+  `.paywallHandoff`. Use `.custom(id:view:)` for app-owned steps.
+- Overlay `lockStarted` and `lockEnded`. Use `persistent` and `ended`, and
+  pass the previous lock-specific title and symbol explicitly if desired.
+- `KikiReviewPromptView` and `KikiReviewPromptController`. Use
+  `KikiReviewRequestPolicy` and `KikiSystemReviewRequest` for App Store
+  Guideline 5.6.1.
+
 ## 0.12.0 - 2026-10-24
 
 ### Added

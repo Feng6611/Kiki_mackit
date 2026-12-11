@@ -1,4 +1,5 @@
 @testable import KikiSettings
+import SwiftUI
 import Testing
 
 @MainActor
@@ -70,4 +71,29 @@ struct KikiSettingsCoordinatorTests {
             }
         }
     }
+
+    @available(*, deprecated, message: "Covers the compatibility overload.")
+    @Test("Explicit default width overrides the window layout in the legacy initializer")
+    func legacyWidthOverridesWindowLayout() {
+        let layout = KikiSettingsWindowLayout(
+            ideal: CGSize(width: 760, height: 650),
+            minimum: CGSize(width: 450, height: 480),
+            maximum: CGSize(width: 900, height: 780)
+        )
+        let coordinator = KikiSettingsCoordinator(
+            tabs: makeTabs(),
+            initialTab: .general,
+            windowController: KikiSettingsWindowController(frameAutosaveName: "Regression", layout: layout)
+        )
+
+        let inferred = KikiSettingsCoordinatorView(coordinator: coordinator) { _ in EmptyView() }
+        let explicit = KikiSettingsCoordinatorView(
+            coordinator: coordinator, width: KikiSettingsDefaults.windowWidth
+        ) { _ in EmptyView() }
+
+        #expect(inferred.layout == layout)
+        #expect(explicit.layout.ideal.width == KikiSettingsDefaults.windowWidth)
+        #expect(explicit.layout.ideal.height == layout.ideal.height)
+    }
+
 }

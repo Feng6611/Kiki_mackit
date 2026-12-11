@@ -228,11 +228,11 @@ public struct KikiScreenEdgeOverlayPresentation {
         self.edgeDuration = edgeDuration
     }
 
-    public static func lockStarted(
+    public static func persistent(
         tone: KikiOverlayTone = .alert,
-        title: String = "Locked",
+        title: String = "Active",
         subtitle: String = "",
-        systemImage: String = "lock.fill",
+        systemImage: String = "circle.fill",
         tint: Color? = nil,
         companionTint: Color? = nil,
         motion: KikiScreenEdgeOverlayMotion = .breathingWithEntryBurst,
@@ -252,9 +252,9 @@ public struct KikiScreenEdgeOverlayPresentation {
         )
     }
 
-    public static func lockEnded(
+    public static func ended(
         tone: KikiOverlayTone = .alert,
-        title: String = "Unlocked",
+        title: String = "Ended",
         subtitle: String = "",
         systemImage: String = "checkmark",
         tint: Color? = nil,
@@ -271,6 +271,54 @@ public struct KikiScreenEdgeOverlayPresentation {
             tint: tint ?? palette.tint,
             companionTint: companionTint ?? palette.companionTint,
             behavior: .momentary(duration: toastDuration + 0.35),
+            motion: motion,
+            toastDuration: toastDuration,
+            edgeDuration: edgeDuration
+        )
+    }
+
+    @available(*, deprecated, renamed: "persistent(tone:title:subtitle:systemImage:tint:companionTint:motion:toastDuration:)")
+    public static func lockStarted(
+        tone: KikiOverlayTone = .alert,
+        title: String = "Locked",
+        subtitle: String = "",
+        systemImage: String = "lock.fill",
+        tint: Color? = nil,
+        companionTint: Color? = nil,
+        motion: KikiScreenEdgeOverlayMotion = .breathingWithEntryBurst,
+        toastDuration: TimeInterval = 5
+    ) -> KikiScreenEdgeOverlayPresentation {
+        persistent(
+            tone: tone,
+            title: title,
+            subtitle: subtitle,
+            systemImage: systemImage,
+            tint: tint,
+            companionTint: companionTint,
+            motion: motion,
+            toastDuration: toastDuration
+        )
+    }
+
+    @available(*, deprecated, renamed: "ended(tone:title:subtitle:systemImage:tint:companionTint:motion:toastDuration:edgeDuration:)")
+    public static func lockEnded(
+        tone: KikiOverlayTone = .alert,
+        title: String = "Unlocked",
+        subtitle: String = "",
+        systemImage: String = "checkmark",
+        tint: Color? = nil,
+        companionTint: Color? = nil,
+        motion: KikiScreenEdgeOverlayMotion = .breathingWithEntryBurst,
+        toastDuration: TimeInterval = 5,
+        edgeDuration: TimeInterval = 1.5
+    ) -> KikiScreenEdgeOverlayPresentation {
+        ended(
+            tone: tone,
+            title: title,
+            subtitle: subtitle,
+            systemImage: systemImage,
+            tint: tint,
+            companionTint: companionTint,
             motion: motion,
             toastDuration: toastDuration,
             edgeDuration: edgeDuration

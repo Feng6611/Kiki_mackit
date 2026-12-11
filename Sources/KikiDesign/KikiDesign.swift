@@ -48,7 +48,7 @@ public enum KikiApplicationIcon {
             return image
         }
 
-        return NSApp.applicationIconImage
+        return NSApplication.shared.applicationIconImage
     }
 
     static func resourceLocation(for iconValue: String) -> (name: String, extension: String) {

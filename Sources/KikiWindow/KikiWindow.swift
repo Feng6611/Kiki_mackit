@@ -1,5 +1,4 @@
 import AppKit
-import KikiCore
 import SwiftUI
 
 public struct KikiWindowButtonVisibility: OptionSet, Sendable {

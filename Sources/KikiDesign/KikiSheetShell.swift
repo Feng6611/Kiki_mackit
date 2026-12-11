@@ -1,3 +1,4 @@
+import KikiCore
 import SwiftUI
 
 /// Reports the height the shell's content wants, so the shell can be as tall as
@@ -139,7 +140,7 @@ public struct KikiSheetShell<Content: View, Footer: View>: View {
                 }
                 .padding(KikiDesignTokens.Spacing.xxl)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(Text("Close", bundle: .main))
+                .accessibilityLabel(Text(verbatim: KikiLocalization.string("Close", module: .module)))
             }
         }
         .frame(width: width, height: resolvedHeight)

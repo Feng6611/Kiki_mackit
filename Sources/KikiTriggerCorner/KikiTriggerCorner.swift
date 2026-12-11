@@ -1,4 +1,5 @@
 import AppKit
+import KikiCore
 import Foundation
 import OSLog
 
@@ -13,13 +14,13 @@ public enum KikiTriggerCorner: String, CaseIterable, Identifiable {
     public var title: String {
         switch self {
         case .topLeft:
-            return String(localized: "Top Left", bundle: .main, comment: "Trigger-corner label.")
+            return KikiLocalization.string("Top Left", module: .module)
         case .topRight:
-            return String(localized: "Top Right", bundle: .main, comment: "Trigger-corner label.")
+            return KikiLocalization.string("Top Right", module: .module)
         case .bottomLeft:
-            return String(localized: "Bottom Left", bundle: .main, comment: "Trigger-corner label.")
+            return KikiLocalization.string("Bottom Left", module: .module)
         case .bottomRight:
-            return String(localized: "Bottom Right", bundle: .main, comment: "Trigger-corner label.")
+            return KikiLocalization.string("Bottom Right", module: .module)
         }
     }
 }
@@ -33,6 +34,7 @@ public struct KikiTriggerCornerConfiguration: Equatable {
     public var edgeSize: CGFloat
     public var dwellDuration: TimeInterval
     public var cooldownDuration: TimeInterval
+    /// Retained for source compatibility. Monitoring uses pointer events.
     public var pollingInterval: TimeInterval
 
     public init(
@@ -125,6 +127,11 @@ public struct KikiTriggerCornerActivationState {
         cooldownUntil = nil
     }
 
+    func nextEvaluation(dwellDuration: TimeInterval) -> Date? {
+        guard isArmed, let enteredAt else { return nil }
+        return enteredAt.addingTimeInterval(max(0, dwellDuration))
+    }
+
     public mutating func update(
         isInsideCorner: Bool,
         now: Date,
@@ -139,6 +146,9 @@ public struct KikiTriggerCornerActivationState {
 
         if let cooldownUntil {
             guard now >= cooldownUntil else {
+                if isArmed, enteredAt == nil {
+                    enteredAt = cooldownUntil
+                }
                 return false
             }
             self.cooldownUntil = nil
@@ -173,17 +183,22 @@ public final class KikiTriggerCornerMonitor {
 
     private let configurationProvider: ConfigurationProvider
     private let mouseLocationProvider: MouseLocationProvider
-    private let screenFramesProvider: ScreenFramesProvider
+    private let screenFramesProvider: ScreenFramesProvider?
     private let onTrigger: TriggerHandler
     private let logger: Logger
     private var activationState = KikiTriggerCornerActivationState()
     private var lastWasInsideCorner = false
-    private var timer: Timer?
+    private var cachedScreenFrames: [CGRect] = []
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
+    private var screenObserver: NSObjectProtocol?
+    private(set) var dwellTimer: Timer?
+    private var dwellDeadline: Date?
 
     public convenience init(
         configuration: KikiTriggerCornerConfiguration = .default,
         mouseLocationProvider: @escaping MouseLocationProvider = { NSEvent.mouseLocation },
-        screenFramesProvider: @escaping ScreenFramesProvider = { NSScreen.screens.map(\.frame) },
+        screenFramesProvider: ScreenFramesProvider? = nil,
         onTrigger: @escaping () -> Void
     ) {
         self.init(
@@ -197,7 +212,7 @@ public final class KikiTriggerCornerMonitor {
     public convenience init(
         configuration: KikiTriggerCornerConfiguration = .default,
         mouseLocationProvider: @escaping MouseLocationProvider = { NSEvent.mouseLocation },
-        screenFramesProvider: @escaping ScreenFramesProvider = { NSScreen.screens.map(\.frame) },
+        screenFramesProvider: ScreenFramesProvider? = nil,
         onTrigger: @escaping TriggerHandler
     ) {
         self.init(
@@ -211,7 +226,7 @@ public final class KikiTriggerCornerMonitor {
     public convenience init(
         configurationProvider: @escaping ConfigurationProvider,
         mouseLocationProvider: @escaping MouseLocationProvider = { NSEvent.mouseLocation },
-        screenFramesProvider: @escaping ScreenFramesProvider = { NSScreen.screens.map(\.frame) },
+        screenFramesProvider: ScreenFramesProvider? = nil,
         onTrigger: @escaping () -> Void
     ) {
         self.init(
@@ -225,7 +240,7 @@ public final class KikiTriggerCornerMonitor {
     public init(
         configurationProvider: @escaping ConfigurationProvider,
         mouseLocationProvider: @escaping MouseLocationProvider = { NSEvent.mouseLocation },
-        screenFramesProvider: @escaping ScreenFramesProvider = { NSScreen.screens.map(\.frame) },
+        screenFramesProvider: ScreenFramesProvider? = nil,
         onTrigger: @escaping TriggerHandler
     ) {
         self.configurationProvider = configurationProvider
@@ -236,46 +251,117 @@ public final class KikiTriggerCornerMonitor {
     }
 
     deinit {
-        timer?.invalidate()
+        Self.removeMonitors(globalMonitor, localMonitor, screenObserver, dwellTimer)
     }
 
-    public var isRunning: Bool {
-        timer != nil
-    }
+    public private(set) var isRunning = false
 
     public func disarmUntilExit() {
         activationState.disarmUntilExit()
+        cancelDwell()
     }
 
     public func start() {
-        guard timer == nil else {
-            return
-        }
+        guard !isRunning else { return }
 
-        let configuration = configurationProvider()
-        activationState.disarmUntilExit()
-        lastWasInsideCorner = false
-        let timer = Timer(timeInterval: configuration.pollingInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.evaluate()
+        isRunning = true
+        if screenFramesProvider == nil {
+            cachedScreenFrames = NSScreen.screens.map(\.frame)
+            screenObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.isRunning else { return }
+                    self.cachedScreenFrames = NSScreen.screens.map(\.frame)
+                    self.evaluate()
+                }
             }
         }
-        timer.tolerance = configuration.pollingInterval * 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+
+        disarmUntilExit()
+        lastWasInsideCorner = false
+        evaluate()
+
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isRunning else { return }
+                self.evaluate()
+            }
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
+            MainActor.assumeIsolated {
+                if let self, self.isRunning {
+                    self.evaluate()
+                }
+            }
+            return event
+        }
+        let configuration = configurationProvider()
         logger.info("Trigger corner monitor started. enabled=\(configuration.isEnabled), corner=\(configuration.corner.rawValue, privacy: .public)")
     }
 
     public func stop() {
-        let wasRunning = timer != nil
-        timer?.invalidate()
-        timer = nil
+        let wasRunning = isRunning
+        isRunning = false
+        Self.removeMonitors(globalMonitor, localMonitor, screenObserver, dwellTimer)
+        globalMonitor = nil
+        localMonitor = nil
+        screenObserver = nil
+        dwellTimer = nil
+        dwellDeadline = nil
         activationState.reset()
         lastWasInsideCorner = false
 
         if wasRunning {
             logger.info("Trigger corner monitor stopped.")
         }
+    }
+
+    /// Call after changing values read by the configuration provider to apply
+    /// them immediately, including cancelling a pending dwell when disabled.
+    public func configurationDidChange() {
+        guard isRunning else { return }
+        evaluate()
+    }
+
+    private nonisolated static func removeMonitors(
+        _ global: Any?, _ local: Any?, _ screen: NSObjectProtocol?, _ timer: Timer?
+    ) {
+        let remove = { @MainActor in
+            if let global { NSEvent.removeMonitor(global) }
+            if let local { NSEvent.removeMonitor(local) }
+            if let screen { NotificationCenter.default.removeObserver(screen) }
+            timer?.invalidate()
+        }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { remove() }
+        } else {
+            DispatchQueue.main.async { remove() }
+        }
+    }
+
+    private func cancelDwell() {
+        dwellTimer?.invalidate()
+        dwellTimer = nil
+        dwellDeadline = nil
+    }
+
+    private func scheduleDwell(until deadline: Date, now: Date) {
+        guard deadline != dwellDeadline else { return }
+        cancelDwell()
+        let timer = Timer(timeInterval: max(0, deadline.timeIntervalSince(now)), repeats: false) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.dwellTimer === timer else { return }
+                self.cancelDwell()
+                self.evaluate()
+            }
+        }
+        dwellTimer = timer
+        dwellDeadline = deadline
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     public func evaluate(now: Date = Date()) {
@@ -287,10 +373,12 @@ public final class KikiTriggerCornerMonitor {
         guard configuration.isEnabled else {
             activationState.reset()
             lastWasInsideCorner = false
+            cancelDwell()
             return
         }
 
-        let screenFrames = screenFramesProvider()
+        let screenFrames = screenFramesProvider?()
+            ?? (isRunning ? cachedScreenFrames : NSScreen.screens.map(\.frame))
         let isInsideCorner = KikiTriggerCornerGeometry.contains(
             point: point,
             screenFrames: screenFrames,
@@ -313,8 +401,14 @@ public final class KikiTriggerCornerMonitor {
             dwellDuration: configuration.dwellDuration,
             cooldownDuration: configuration.cooldownDuration
         ) {
+            cancelDwell()
             logger.info("Trigger corner dwell completed. corner=\(configuration.corner.rawValue, privacy: .public)")
             onTrigger(configuration.corner)
+        } else if isRunning, isInsideCorner,
+                  let deadline = activationState.nextEvaluation(dwellDuration: configuration.dwellDuration) {
+            scheduleDwell(until: deadline, now: now)
+        } else {
+            cancelDwell()
         }
     }
 }

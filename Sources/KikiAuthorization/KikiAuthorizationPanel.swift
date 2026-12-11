@@ -1,4 +1,5 @@
 import AppKit
+import KikiCore
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -15,9 +16,9 @@ public enum KikiAuthorizationPanel: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .accessibility:
-            return String(localized: "Accessibility", bundle: .main, comment: "System privacy panel name. Caller must provide this key.")
+            return KikiLocalization.string("Accessibility", module: .module)
         case .screenRecording:
-            return String(localized: "Screen Recording", bundle: .main, comment: "System privacy panel name. Caller must provide this key.")
+            return KikiLocalization.string("Screen Recording", module: .module)
         }
     }
 

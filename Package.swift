@@ -4,6 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "Kiki_mackit",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v13)
     ],
@@ -22,17 +23,18 @@ let package = Package(
     ],
     targets: [
         .target(name: "KikiCore"),
-        .target(name: "KikiDesign"),
+        .target(name: "KikiDesign", dependencies: ["KikiCore"], resources: [.process("Resources")]),
         .target(name: "KikiWindow", dependencies: ["KikiCore"]),
-        .target(name: "KikiSettings", dependencies: ["KikiCore", "KikiDesign"]),
-        .target(name: "KikiMenuBar", dependencies: ["KikiCore"]),
-        .target(name: "KikiPaywall", dependencies: ["KikiDesign", "KikiWindow"]),
+        .target(name: "KikiSettings", dependencies: ["KikiCore", "KikiDesign"], resources: [.process("Resources")]),
+        .target(name: "KikiMenuBar", dependencies: ["KikiCore"], resources: [.process("Resources")]),
+        .target(name: "KikiPaywall", dependencies: ["KikiDesign", "KikiWindow", "KikiCore"], resources: [.process("Resources")]),
         .target(name: "KikiOverlay", dependencies: ["KikiDesign"]),
-        .target(name: "KikiTriggerCorner"),
-        .target(name: "KikiAuthorization"),
+        .target(name: "KikiTriggerCorner", dependencies: ["KikiCore"], resources: [.process("Resources")]),
+        .target(name: "KikiAuthorization", dependencies: ["KikiCore"], resources: [.process("Resources")]),
         .target(
             name: "KikiOnboarding",
-            dependencies: ["KikiAuthorization", "KikiWindow", "KikiDesign"]
+            dependencies: ["KikiAuthorization", "KikiWindow", "KikiDesign", "KikiCore"],
+            resources: [.process("Resources")]
         ),
         .target(name: "KikiActivation", dependencies: ["KikiCore"]),
         .target(name: "KikiReview", dependencies: ["KikiDesign", "KikiWindow"]),
@@ -42,7 +44,7 @@ let package = Package(
         .testTarget(name: "KikiMenuBarTests", dependencies: ["KikiMenuBar"]),
         .testTarget(name: "KikiPaywallTests", dependencies: ["KikiPaywall", "KikiDesign"]),
         .testTarget(name: "KikiOverlayTests", dependencies: ["KikiOverlay"]),
-        .testTarget(name: "KikiTriggerCornerTests", dependencies: ["KikiTriggerCorner"]),
+        .testTarget(name: "KikiTriggerCornerTests", dependencies: ["KikiTriggerCorner", "KikiCore"]),
         .testTarget(name: "KikiAuthorizationTests", dependencies: ["KikiAuthorization"]),
         .testTarget(name: "KikiOnboardingTests", dependencies: ["KikiOnboarding"]),
         .testTarget(name: "KikiActivationTests", dependencies: ["KikiActivation"]),

@@ -1,4 +1,5 @@
 import AppKit
+import KikiCore
 import KikiDesign
 import SwiftUI
 
@@ -588,7 +589,7 @@ public struct KikiSettingsCopyRow: View {
     public init(title: String, value: String, systemImage: String, trailingSystemImage: String = "doc.on.doc") {
         self.init(title: title, value: value, systemImage: systemImage,
                   trailingSystemImage: trailingSystemImage,
-                  copiedTitle: String(localized: "Copied", bundle: .main))
+                  copiedTitle: KikiLocalization.string("Copied", module: .module))
     }
 
     public var body: some View {

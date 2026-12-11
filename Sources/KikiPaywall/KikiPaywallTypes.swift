@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 public enum KikiPaywallDefaults {
@@ -195,6 +196,8 @@ public enum KikiPaywallActionStyle: Sendable {
     case footerLink
 }
 
+/// The implicit ID is stable for the same title and style. Supply explicit
+/// IDs for distinct actions that share both values.
 public struct KikiPaywallActionConfig: Identifiable {
     public let id: UUID
     public let title: String
@@ -210,12 +213,14 @@ public struct KikiPaywallActionConfig: Identifiable {
         style: KikiPaywallActionStyle = .bordered,
         action: @escaping @MainActor () -> Void
     ) {
-        self.id = UUID()
-        self.title = title
-        self.isLoading = isLoading
-        self.isEnabled = isEnabled
-        self.style = style
-        self.action = action
+        self.init(
+            id: Self.defaultID(title: title, style: style),
+            title: title,
+            isLoading: isLoading,
+            isEnabled: isEnabled,
+            style: style,
+            action: action
+        )
     }
 
     public init(
@@ -232,5 +237,22 @@ public struct KikiPaywallActionConfig: Identifiable {
         self.isEnabled = isEnabled
         self.style = style
         self.action = action
+    }
+
+    private static func defaultID(title: String, style: KikiPaywallActionStyle) -> UUID {
+        let styleKey: String
+        switch style {
+        case .bordered: styleKey = "bordered"
+        case .footerLink: styleKey = "footerLink"
+        }
+
+        let name = "KikiPaywallAction.\(styleKey).\(title.precomposedStringWithCanonicalMapping)"
+        var bytes = Array(SHA256.hash(data: Data(name.utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x80 // Version 8, application-defined.
+        bytes[8] = (bytes[8] & 0x3F) | 0x80 // RFC UUID variant.
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
     }
 }

@@ -32,6 +32,7 @@ public enum KikiReviewPromptAction: Equatable, Sendable {
 }
 
 @MainActor
+@available(*, deprecated, message: "Use KikiReviewRequestPolicy and KikiSystemReviewRequest to comply with App Store Guideline 5.6.1.")
 public struct KikiReviewPromptView: View {
     private let configuration: KikiReviewPromptConfiguration
     private let icon: NSImage
@@ -50,7 +51,7 @@ public struct KikiReviewPromptView: View {
         onClose: @escaping () -> Void
     ) {
         self.configuration = configuration
-        self.icon = icon ?? NSApplication.shared.applicationIconImage
+        self.icon = icon ?? KikiApplicationIcon.current
         self.tint = tint
         self.onReview = onReview
         self.onNotNow = onNotNow
@@ -136,6 +137,7 @@ public enum KikiReviewPromptDefaults {
 }
 
 @MainActor
+@available(*, deprecated, message: "Use KikiReviewRequestPolicy and KikiSystemReviewRequest to comply with App Store Guideline 5.6.1.")
 public final class KikiReviewPromptController {
     private var windowController: KikiSingleWindowController<KikiReviewPromptView>?
     private var pendingAction: KikiReviewPromptAction?

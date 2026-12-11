@@ -1,9 +1,89 @@
 import AppKit
-import KikiWindow
+@testable import KikiWindow
 import SwiftUI
 import Testing
 
 struct KikiWindowTests {
+    @MainActor
+    @Test("Window reader reports each attachment and the final detachment")
+    func windowReaderReportsAttachment() throws {
+        let probe = KikiWindowReader.WindowProbe()
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        var reports: [NSWindow?] = []
+        probe.onWindow = { reports.append($0) }
+        let content = try #require(window.contentView)
+        content.addSubview(probe)
+        probe.viewDidMoveToWindow()
+        probe.removeFromSuperview()
+        probe.disconnect()
+
+        #expect(reports.count == 2)
+        #expect(reports.first.flatMap { $0 } === window)
+        #expect(reports.last.flatMap { $0 } == nil)
+    }
+
+    @MainActor
+    @Test("Sheet fitter clamps growth to the screen and restores height after a drag")
+    func sheetFitterHonorsScreenAndPreservesDrag() throws {
+        let visible = try #require(NSScreen.main).visibleFrame
+        let window = NSWindow(
+            contentRect: CGRect(x: visible.minX + 100, y: visible.minY + 150, width: 200, height: 180),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let original = window.frame
+        let fitter = KikiSheetHostFitter()
+        fitter.window = window
+        fitter.fit(sheetHeight: 100)
+        #expect(window.frame == original)
+
+        fitter.fit(sheetHeight: 250)
+        #expect(window.frame.height >= 250)
+        fitter.fit(sheetHeight: visible.height)
+        #expect(abs(window.frame.maxY - original.maxY) < 1)
+        #expect(abs(window.frame.minY - visible.minY) < 1)
+
+        window.setFrameOrigin(CGPoint(x: window.frame.minX + 35, y: window.frame.minY + 28))
+        let moved = window.frame
+        fitter.restore()
+
+        #expect(abs(window.frame.height - original.height) < 1)
+        #expect(abs(window.frame.maxY - moved.maxY) < 1)
+        #expect(window.frame.minX == moved.minX)
+        #expect(window.frame.width == moved.width)
+    }
+
+    @MainActor
+    @Test("HUD and utility panels apply first-click and content-sizing options")
+    func panelPresets() {
+        let hud = KikiPanelController(configuration: .hud(
+            size: CGSize(width: 300, height: 200),
+            acceptsFirstMouse: true,
+            sizesToContent: true
+        )) {
+            Color.clear.frame(width: 130, height: 42)
+        }
+        #expect(hud.panel.styleMask == [.borderless, .nonactivatingPanel])
+        #expect(hud.panel.level == .floating)
+        #expect(hud.panel.isFloatingPanel)
+        #expect(hud.panel.contentView?.acceptsFirstMouse(for: nil) == true)
+        #expect(hud.panel.contentView?.frame.size == CGSize(width: 130, height: 42))
+
+        hud.updateContent { Color.clear.frame(width: 170, height: 55) }
+        #expect(hud.panel.contentView?.frame.size == CGSize(width: 170, height: 55))
+
+        let utility = KikiPanelController(configuration: .utility(
+            title: "Tools",
+            size: CGSize(width: 300, height: 200)
+        )) {
+            Color.clear.frame(width: 130, height: 42)
+        }
+        #expect(utility.panel.styleMask.contains([.utilityWindow, .titled]))
+        #expect(utility.panel.title == "Tools")
+        #expect(utility.panel.contentView?.frame.size == CGSize(width: 300, height: 200))
+    }
+
     @Test("Window configuration stores AppKit chrome settings")
     func windowConfigurationStoresChromeSettings() {
         let configuration = KikiWindowConfiguration.transparentUtility(

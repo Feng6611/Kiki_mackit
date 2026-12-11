@@ -1,4 +1,5 @@
 import AppKit
+import KikiCore
 import KikiAuthorization
 import KikiDesign
 import SwiftUI
@@ -12,12 +13,22 @@ public struct KikiOnboardingPermissionRow: View {
     private let tint: Color
     @State private var refreshID = UUID()
 
+    @usableFromInline
+    static var defaultAuthorizedLabel: String {
+        KikiLocalization.string("Allowed", module: .module)
+    }
+
+    @usableFromInline
+    static var defaultUnauthorizedLabel: String {
+        KikiLocalization.string("Not connected", module: .module)
+    }
+
     public init(
         panel: KikiAuthorizationPanel,
         instruction: String,
         trustNote: String? = nil,
-        authorizedLabel: String = String(localized: "Allowed", bundle: .main, comment: "Default onboarding-row status when the permission is granted."),
-        unauthorizedLabel: String = String(localized: "Not connected", bundle: .main, comment: "Default onboarding-row status when the permission is not granted."),
+        authorizedLabel: String = defaultAuthorizedLabel,
+        unauthorizedLabel: String = defaultUnauthorizedLabel,
         tint: Color = .accentColor
     ) {
         self.panel = panel

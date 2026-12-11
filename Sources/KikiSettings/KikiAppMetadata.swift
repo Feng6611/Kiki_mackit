@@ -1,3 +1,4 @@
+import KikiCore
 import Foundation
 
 public struct KikiAppMetadata: Equatable, Sendable {
@@ -185,7 +186,7 @@ public struct KikiStandardAboutLinks: Equatable, Sendable {
         if let terms {
             result.append(KikiStandardAboutLink(
                 id: "terms",
-                title: String(localized: "Terms of use", bundle: .main, comment: "Default About-pane link label."),
+                title: KikiLocalization.string("Terms of use", module: .module),
                 url: terms,
                 value: nil,
                 systemImage: "doc.text"
@@ -194,7 +195,7 @@ public struct KikiStandardAboutLinks: Equatable, Sendable {
         if let privacy {
             result.append(KikiStandardAboutLink(
                 id: "privacy",
-                title: String(localized: "Privacy policy", bundle: .main, comment: "Default About-pane link label."),
+                title: KikiLocalization.string("Privacy policy", module: .module),
                 url: privacy,
                 value: nil,
                 systemImage: "lock.shield"

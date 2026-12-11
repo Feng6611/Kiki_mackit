@@ -281,7 +281,7 @@ public struct KikiPaywallHeader: View {
     ) {
         self.title = title
         self.subtitle = subtitle
-        self.icon = icon ?? NSApplication.shared.applicationIconImage
+        self.icon = icon ?? KikiApplicationIcon.current
         self.iconSize = iconSize
     }
 

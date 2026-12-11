@@ -1,4 +1,5 @@
 import AppKit
+import KikiCore
 import KikiDesign
 import SwiftUI
 
@@ -82,8 +83,8 @@ public struct KikiPaywallPlanCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(plan.title), \(plan.displayPrice), \(plan.billingDetail)")
         .accessibilityValue(isSelected
-            ? String(localized: "Selected", bundle: .main, comment: "VoiceOver value for a selected paywall plan card.")
-            : String(localized: "Not selected", bundle: .main, comment: "VoiceOver value for an unselected paywall plan card."))
+            ? KikiLocalization.string("Selected", module: .module)
+            : KikiLocalization.string("Not selected", module: .module))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
