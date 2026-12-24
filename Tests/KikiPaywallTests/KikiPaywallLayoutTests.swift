@@ -1,6 +1,6 @@
 import AppKit
 import KikiDesign
-import KikiPaywall
+@testable import KikiPaywall
 import SwiftUI
 import Testing
 
@@ -264,5 +264,74 @@ struct KikiPaywallLayoutTests {
         #expect(abs(probe.hero.width - 400) < 1)
         #expect(abs(probe.feature.width - 400) < 1)
         #expect(probe.feature.minY > probe.hero.maxY)
+    }
+
+    @Test("Prominent rows are taller than ring rows and keep the full width")
+    func prominentRowsAreTaller() async {
+        struct Rows: View {
+            let probe: Probe
+            @State private var ring = CGRect.zero
+            @State private var prominent = CGRect.zero
+            var body: some View {
+                VStack {
+                    KikiPaywallPlanRow(plan: KikiPaywallLayoutTests.plans[1], isSelected: true, style: .ring, onSelect: {})
+                        .background(KikiPaywallLayoutTests.frame($ring))
+                    KikiPaywallPlanRow(plan: KikiPaywallLayoutTests.plans[1], isSelected: true, style: .prominent, onSelect: {})
+                        .background(KikiPaywallLayoutTests.frame($prominent))
+                }
+                .frame(width: 400)
+                .onChange(of: ring) { probe.hero = $0 }
+                .onChange(of: prominent) { probe.feature = $0 }
+            }
+        }
+        let probe = Probe()
+        let host = NSHostingView(rootView: Rows(probe: probe))
+        host.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        await settle(host)
+
+        #expect(abs(probe.hero.width - 400) < 1)
+        #expect(abs(probe.feature.width - 400) < 1)
+        #expect(probe.hero.height > 0)
+        #expect(probe.feature.height > probe.hero.height + 4)
+    }
+
+    @Test("Prominent rows make the sheet's own button taller, not the replacement view's")
+    func prominentSheetHeights() async {
+        func height(_ layout: KikiPaywallLayout) async -> CGFloat {
+            let probe = Probe()
+            let host = NSHostingView(rootView: Fixture(probe: probe, layout: layout))
+            host.frame = CGRect(x: 0, y: 0, width: 480, height: 900)
+            await settle(host)
+            return host.fittingSize.height
+        }
+        func replacement(_ plans: KikiPaywallPlanLayout) -> KikiPaywallLayout {
+            KikiPaywallLayout(planLayout: plans, replacementContent: AnyView(Color.green.frame(height: 400)))
+        }
+        let hero = AnyView(Color.orange.frame(height: 300))
+        let rows = await height(KikiPaywallLayout(hero: hero, planLayout: .rows))
+        let prominent = await height(KikiPaywallLayout(hero: hero, planLayout: .prominentRows))
+        // Both parts must grow: more than the rows alone, more than the button alone.
+        func rowHeight(_ style: KikiPaywallPlanRowStyle) -> CGFloat {
+            KikiPaywallLayoutTests.plans.map {
+                NSHostingView(rootView: KikiPaywallPlanRow(plan: $0, isSelected: true, style: style, onSelect: {}).frame(width: 424)).fittingSize.height
+            }.reduce(0, +)
+        }
+        let rowGrowth = rowHeight(.prominent) - rowHeight(.ring)
+        #expect(rowGrowth > 0)
+        #expect(prominent - rows > rowGrowth + 4)
+        #expect(prominent - rows < rowGrowth + 24)
+        let plain = await height(replacement(.rows))
+        let owner = await height(replacement(.prominentRows))
+        #expect(plain == owner)
+    }
+
+    @Test("VoiceOver hears everything a prominent row draws")
+    func prominentRowSpokenLabel() {
+        let plan = KikiPaywallPlan(id: "y", title: "Yearly", displayPrice: "$9.99", originalPrice: "$19.99",
+                                   billingDetail: "per year", badge: "Save 50%", isAvailable: false)
+        #expect(KikiPaywallPlanRow.spokenLabel(plan: plan, priceSuffix: "/ year", showsUnavailable: true)
+            == "Yearly, Save 50%, Unavailable, $9.99 / year, $19.99")
+        #expect(KikiPaywallPlanRow.spokenLabel(plan: Self.plans[1], priceSuffix: nil, showsUnavailable: true)
+            == "Lifetime, $24.99")
     }
 }

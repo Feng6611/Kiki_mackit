@@ -100,15 +100,22 @@ public struct KikiPaywallActionLabel: View {
     private let title: String
     private let isLoading: Bool
     private let tint: Color
+    private let isProminent: Bool
 
     public init(
         title: String,
         isLoading: Bool,
         tint: Color = .accentColor
     ) {
+        self.init(title: title, isLoading: isLoading, tint: tint, isProminent: false)
+    }
+
+    /// `isProminent` is the taller label under `KikiPaywallPlanLayout.prominentRows`.
+    init(title: String, isLoading: Bool, tint: Color, isProminent: Bool) {
         self.title = title
         self.isLoading = isLoading
         self.tint = tint
+        self.isProminent = isProminent
     }
 
     public var body: some View {
@@ -120,10 +127,10 @@ public struct KikiPaywallActionLabel: View {
             }
 
             Text(title)
-                .font(.headline)
+                .font(isProminent ? .title3.weight(.semibold) : .headline)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, KikiDesignTokens.Spacing.xs)
+        .padding(.vertical, isProminent ? KikiDesignTokens.Spacing.m : KikiDesignTokens.Spacing.xs)
     }
 }
 

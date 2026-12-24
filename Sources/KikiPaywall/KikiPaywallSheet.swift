@@ -242,14 +242,14 @@ public struct KikiPaywallSheet<Footer: View>: View {
                     )
                 }
             }
-        case .rows:
+        case .rows, .prominentRows:
             VStack(spacing: KikiDesignTokens.Spacing.m) {
                 ForEach(plans) { plan in
                     KikiPaywallPlanRow(
                         plan: plan,
                         isSelected: selectedPlanID == plan.id,
                         tint: tint,
-                        style: .ring,
+                        style: layout.planLayout == .prominentRows ? .prominent : .ring,
                         onSelect: {
                             selectedPlanID = plan.id
                         }
@@ -267,7 +267,9 @@ public struct KikiPaywallSheet<Footer: View>: View {
                 KikiPaywallActionLabel(
                     title: primary.title,
                     isLoading: primary.isLoading,
-                    tint: tint
+                    tint: tint,
+                    // Success and owner views keep the standard button.
+                    isProminent: layout.planLayout == .prominentRows && layout.replacementContent == nil && !plans.isEmpty
                 )
             }
             .buttonStyle(.borderedProminent)

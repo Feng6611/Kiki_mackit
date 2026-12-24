@@ -95,9 +95,13 @@ public struct KikiPaywallPlanCard: View {
 /// - `ring`: no circle. The row shows the plan's detail line under the title;
 ///   the selected row has a 2-point ring in the tint, the others a hairline.
 ///   The row is one accessible button that reports the selected trait.
+/// - `prominent`: no circle and no border. The selected row is filled with the
+///   tint, the others with a neutral fill; title and price are larger and the
+///   price carries the tint. Same accessibility as `ring`.
 public enum KikiPaywallPlanRowStyle: Sendable {
     case radio
     case ring
+    case prominent
 }
 
 public struct KikiPaywallPlanRow: View {
@@ -159,7 +163,93 @@ public struct KikiPaywallPlanRow: View {
             radioRow
         case .ring:
             ringRow
+        case .prominent:
+            prominentRow
         }
+    }
+
+    private var prominentRow: some View {
+        Button(action: onSelect) {
+            HStack(alignment: .center, spacing: KikiDesignTokens.Spacing.l) {
+                VStack(alignment: .leading, spacing: KikiDesignTokens.Spacing.xxs) {
+                    HStack(spacing: KikiDesignTokens.Spacing.s) {
+                        Text(plan.title)
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(.primary)
+
+                        if let badge = plan.badge {
+                            // The accent pill has the row's own fill and would vanish on it.
+                            KikiPaywallPill(text: badge, tone: isSelected ? .neutral : .accent, tint: tint)
+                        }
+
+                        if showsUnavailablePill, !plan.isAvailable {
+                            KikiPaywallPill(text: "Unavailable", tone: .neutral, tint: tint)
+                        }
+                    }
+
+                    if plan.billingDetail.isEmpty == false {
+                        Text(plan.billingDetail)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(alignment: .firstTextBaseline, spacing: KikiDesignTokens.Spacing.xs) {
+                    if let originalPrice = plan.originalPrice {
+                        Text(originalPrice)
+                            .font(.body)
+                            .strikethrough()
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text(plan.displayPrice)
+                        .font(.title.weight(.semibold))
+                        .foregroundStyle(isSelected ? tint : .primary)
+
+                    if let priceSuffix {
+                        Text(priceSuffix)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                // A long localized price keeps its line; the detail wraps instead.
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
+            }
+            .padding(.horizontal, KikiDesignTokens.Spacing.xl)
+            .padding(.vertical, KikiDesignTokens.Spacing.l)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: KikiDesignTokens.CornerRadius.card, style: .continuous)
+                    .fill(isSelected
+                        ? tint.opacity(KikiDesignTokens.Opacity.strongFill)
+                        : Color.primary.opacity(KikiDesignTokens.Opacity.subtleFill))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: KikiDesignTokens.CornerRadius.card, style: .continuous))
+            .opacity(plan.isAvailable && !isDisabled ? 1 : KikiDesignTokens.Opacity.disabledContent)
+        }
+        .buttonStyle(.plain)
+        .disabled(!plan.isAvailable || isDisabled)
+        .animation(.easeInOut(duration: 0.15), value: isSelected)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spokenLabel(plan: plan, priceSuffix: priceSuffix, showsUnavailable: showsUnavailablePill))
+        .accessibilityValue(plan.billingDetail)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Everything the row draws except the detail line, which is the value.
+    static func spokenLabel(plan: KikiPaywallPlan, priceSuffix: String?, showsUnavailable: Bool) -> String {
+        [
+            plan.title,
+            plan.badge,
+            showsUnavailable && !plan.isAvailable ? "Unavailable" : nil,
+            plan.displayPrice + (priceSuffix.map { " \($0)" } ?? ""),
+            plan.originalPrice
+        ]
+        .compactMap { $0 }
+        .joined(separator: ", ")
     }
 
     private var ringRow: some View {

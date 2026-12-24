@@ -106,9 +106,13 @@ public struct KikiPaywallPlan: Equatable, Identifiable {
 /// - `rows`: full-width rows stacked vertically, each with title, detail line,
 ///   price and badge. The selected row carries a ring in the sheet's tint; no
 ///   radio circle is drawn.
+/// - `prominentRows`: full-width rows filled with the sheet's tint, with larger
+///   title and price and no border, above a taller primary button. Meant for a
+///   paywall with one plan, where there is no choice to mark.
 public enum KikiPaywallPlanLayout: Sendable {
     case cards
     case rows
+    case prominentRows
 }
 
 /// Host-supplied layout options for a paywall surface. The default value is

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.0 - 2026-12-25
+
+### Added
+
+- `KikiPaywallPlanRowStyle.prominent` fills the selected plan row with the tint
+  instead of drawing a border and enlarges the plan title and price.
+- `KikiPaywallPlanLayout.prominentRows` uses those rows in `KikiPaywallSheet`
+  with a taller primary button. Meant for a paywall with one plan. Replacement
+  content and a sheet without plans keep the standard button; `cards` and
+  `rows` look as before.
+
+### Compatibility
+
+- Both public enums gain a case. A host that switches over them without a
+  `default` needs to handle it. `KikiCommerceKit` 0.7.0 needs no change: it
+  declares `Kiki_mackit` `0.12.0 ..< 1.0.0` and passes the layout through.
+
 ## 0.13.0 - 2026-12-11
 
 ### Added
